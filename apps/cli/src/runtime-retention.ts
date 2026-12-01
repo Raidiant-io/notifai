@@ -12,6 +12,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { isRecordHarnessAnswerRequest, LIFECYCLE_END_STATES } from '@raidiant/notifai-protocol'
 import { validRuntimeBuildReference, type RuntimeBuildReference } from './launch-self.js'
 import { inspectOpenclawHosts } from './openclaw-host-state.js'
+import { recoveredOutcome } from './session-delivery.js'
 
 export interface RuntimeOwnerInspection {
   status: 'clear' | 'waiting_for_questions' | 'uncertain'
@@ -243,7 +244,7 @@ export class RuntimeRetention {
   /** Caller holds the session and delivery journal locks, in that order. */
   private pendingSidecarsLocked(file: string, hasState: boolean): boolean {
     const stem = file.slice(0, -5), journalFile = `${stem}.deliveries`
-    const reportedMessages = new Set<string>()
+    const settledMessages = new Set<string>()
     let pending = false
     const journal = this.read(journalFile, 16 * 1024 * 1024)
     if (journal !== null) {
@@ -264,7 +265,10 @@ export class RuntimeRetention {
         else {
           if (!['handed_off', 'unconfirmed', 'released'].includes(entry.reported) ||
               !Number.isFinite(entry.reported_at)) throw new Error('Uncertain delivery receipt')
-          if (entry.subject.type === 'session_message') reportedMessages.add(entry.subject.message_id)
+          // A released attempt wrote nothing. The cached input still needs
+          // a runtime until an attempt reaches a non-retryable outcome.
+          if (entry.subject.type === 'session_message' && entry.reported !== 'released' &&
+              entry.reported === recoveredOutcome(entry.stage)) settledMessages.add(entry.subject.message_id)
         }
       }
     }
@@ -280,9 +284,9 @@ export class RuntimeRetention {
               typeof message.request_id === 'string' && typeof message.text === 'string' && Array.isArray(message.answers))) {
           throw new Error('Uncertain cached message')
         }
-        // Reported messages leave their separate acknowledgement debt in the
+        // Settled messages leave their separate acknowledgement debt in the
         // main state. Without that state, do not assume the debt was settled.
-        if (!hasState || !reportedMessages.has(message.message_id)) pending = true
+        if (!hasState || !settledMessages.has(message.message_id)) pending = true
       }
     }
     return pending
@@ -355,7 +359,7 @@ export class RuntimeRetention {
       for (const field of ['claude_picker', 'claude_picker_presented', 'claude_picker_cancelled',
         'claude_picker_closed']) if (state[field] !== undefined) sessionPending = true
       const timer = state['input_waiting'] as Record<string, unknown> | undefined
-      if (timer !== undefined && !(ended && timer && Number.isFinite(timer['since']) &&
+      if (timer !== undefined && !(purpose === 'handoff' && timer && Number.isFinite(timer['since']) &&
           Object.entries(timer).every(([key, value]) => ['since', 'checked_at', 'notified_at', 'free_since'].includes(key) && Number.isFinite(value)))) sessionPending = true
       for (const field of ['claude_handbacks', 'codex_terminal_observations']) {
         if (state[field] !== undefined && !(Array.isArray(state[field]) && state[field].length === 0)) sessionPending = true
@@ -378,7 +382,9 @@ export class RuntimeRetention {
     if (!incarnation) return false
     const ended = this.endedIncarnation(file, incarnation)
     if (this.sessionPending(file, state, 'handoff', false, ended)) return false
-    if (!this.pendingSidecarsLocked(file, true)) return true
+    // A gone harness can leave a timer for a cached note. Until the session
+    // ends, the matching cache and attendance lease below must account for it.
+    if (!this.pendingSidecarsLocked(file, true)) return ended || state['input_waiting'] === undefined
     const stem = file.slice(0, -5)
     const journal = this.read(stem + '.deliveries', 16 * 1024 * 1024)
     if (Array.isArray(journal?.['entries']) && journal['entries'].some(entry => entry.reported === undefined)) return false
@@ -438,7 +444,7 @@ export class RuntimeRetention {
         if (present(retireFile)) withFileLock(`${retireFile}.lock`, () => {
           const queue = this.readValue(retireFile, 16 * 1024 * 1024)
           if (!Array.isArray(queue)) throw new Error('Uncertain retirement queue')
-          if (queue.length > 0 && !(purpose === 'activation' && queue.every(entry =>
+          if (queue.length > 0 && !(purpose !== 'uninstall' && queue.every(entry =>
             deferredRetirement(entry) && Number.isFinite(entry.enqueued_at)))) {
             pending = true; unattributedPending = true
           }

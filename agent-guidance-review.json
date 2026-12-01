@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "behavior_digest": "sha256:b736993baba15e48e766decf673d69916c9794421ca3faeae16bf09c023d3544",
-  "outcome": "guidance-updated",
+  "behavior_digest": "sha256:97b3d30cd5c1807c9a57aa187f3c986476824098252d42a80e2fec35c5df468f",
+  "outcome": "reviewed-no-impact",
   "surfaces_reviewed": [
     "lifecycle-hooks",
     "notifai-skill",
@@ -9,5 +9,5 @@
     "cli-readiness",
     "domain-terms"
   ],
-  "reason": "The update reference and usage guide explain how to run the authenticated staged installer. Doctor and update checks identify missing retained runtimes. Session work survives ownership transfer and uses the existing hook, delivery, setup and domain contracts."
+  "reason": "Runtime cleanup preserves released Session Notes, their waiting timers and deferred question retirements. The existing update recovery command, hook events, delivery actions and setup instructions still apply."
 }

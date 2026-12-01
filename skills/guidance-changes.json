@@ -1,5 +1,5 @@
 {
-  "current": "ae50baf017aa65de3327d7af327978ad7f5b45c36d2552bd905c672980ff659e",
+  "current": "ef2dac1e91cfc26c54e1470234cee6d49ef7632916c61ee4e0f64b829a59a49d",
   "releases": [
     {
       "digest": "3e47b01bc6bbfb43e910c660b9964fab6459d75148c3c02dcbcd0be64cfb2963",
@@ -492,6 +492,10 @@
     {
       "digest": "ae50baf017aa65de3327d7af327978ad7f5b45c36d2552bd905c672980ff659e",
       "note": "When a manually removed runtime holds up an update, doctor identifies the missing directory and gives the verified candidate recovery command. Compatible releases preserve resumable notes, answers and retirement work. Update children also start in the candidate directory if the triggering project directory disappeared."
+    },
+    {
+      "digest": "ef2dac1e91cfc26c54e1470234cee6d49ef7632916c61ee4e0f64b829a59a49d",
+      "note": "A Session Note stays available after an unwritten delivery attempt, even if runtime cleanup and session pruning run before the next attempt. Updating can carry a cached note with its waiting timer and preserve deferred question retirements."
     }
   ]
 }
