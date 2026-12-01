@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [14.7.9-beta.1](https://github.com/Raidiant-io/notifai/compare/v14.7.8...v14.7.9-beta.1) (2026-12-01)
+
+### Bug Fixes
+
+* Notifai now removes its old copies on Mac and Windows. Every update used to leave about 75 MB behind in `~/.notifai/versions`. Old copies are removed after your next restart, and anything a running agent or an unanswered question still needs is kept.
+* If you deleted old copies from `~/.notifai/versions` yourself and updates stopped, `notifai doctor` now shows the command that gets updates working again. Pending answers and notes carry over.
+* Automatic updates no longer fail when the folder they started from was deleted.
+
 ## [14.7.8](https://github.com/Raidiant-io/notifai/compare/v14.7.7...v14.7.8) (2026-11-28)
 
 ### Bug Fixes
