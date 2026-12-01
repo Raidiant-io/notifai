@@ -159,6 +159,7 @@ function claimNotice(file: string, now: number, owed: (state: NoticeState) => bo
 }
 
 const HELD_REASONS: Record<string, string> = {
+  'missing-retained-runtime': 'a retained runtime is missing; notifai doctor --json gives the recovery command',
   'hook-approval': 'it changes Notifai\'s Codex or Claude Code hook definitions, which the User approves (Codex: `/hooks`)',
   'session-child-incompatible': 'a running Agent Session uses a helper the new version cannot serve',
   continuity: 'running Notifai work uses local state the new version cannot share yet',

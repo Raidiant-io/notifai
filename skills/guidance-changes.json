@@ -1,5 +1,5 @@
 {
-  "current": "b47ea39ef46e958aac77df9b523d24b025eba5bf250e5ab734f8d1e80ab2e1fb",
+  "current": "ae50baf017aa65de3327d7af327978ad7f5b45c36d2552bd905c672980ff659e",
   "releases": [
     {
       "digest": "3e47b01bc6bbfb43e910c660b9964fab6459d75148c3c02dcbcd0be64cfb2963",
@@ -488,6 +488,10 @@
     {
       "digest": "b47ea39ef46e958aac77df9b523d24b025eba5bf250e5ab734f8d1e80ab2e1fb",
       "note": "CLI upgrades can reclaim retired macOS and Windows builds after a reboot. Pending questions, answer deliveries and running builds keep their runtime."
+    },
+    {
+      "digest": "ae50baf017aa65de3327d7af327978ad7f5b45c36d2552bd905c672980ff659e",
+      "note": "When a manually removed runtime holds up an update, doctor identifies the missing directory and gives the verified candidate recovery command. Compatible releases preserve resumable notes, answers and retirement work. Update children also start in the candidate directory if the triggering project directory disappeared."
     }
   ]
 }

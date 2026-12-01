@@ -7,6 +7,7 @@ import { inspectNpmAdapterRoute, environmentForVerifiedAdapter, type NpmAdapterR
 import { npmAdapterWindowsAccess } from './installation-access.js'
 import { nativeBootstrapPending, nativeInstallationIdentity } from './native-installation-identity.js'
 import { Installation } from './installation.js'
+import { stateDir } from './config.js'
 import { accountHome } from './platform.js'
 import {
   accessSync,
@@ -29,6 +30,7 @@ const WINDOWS_NAMES = ['notifai.exe', 'notifai.cmd', 'notifai.ps1', 'notifai']
 export interface CliBinReadinessOptions {
   executionDomain?: CliExecutionDomain
   inspectExecutionDomain?: boolean
+  inspectRetainedRuntimes?: boolean
   runningArtifactPath?: string
   currentVersion?: string | null
   nativeHome?: string | undefined
@@ -56,7 +58,7 @@ export interface CliInstallationInspection {
   effective: CliPathEntry | null
   entries: CliPathEntry[]
   native: ReturnType<typeof nativeInstallationIdentity> | null
-  transaction: { install_pending: boolean; activation_waiting?: boolean; uninstall_pending: boolean; bootstrap_pending?: true; recovery_command?: string }
+  transaction: { install_pending: boolean; activation_waiting?: boolean; missing_retained_runtime?: true; uninstall_pending: boolean; bootstrap_pending?: true; recovery_command?: string }
   update_owner: 'native' | null
   invoking_adapter: { artifact_path: string; version: string; source_revision: string } | null
 }
@@ -277,25 +279,21 @@ export function inspectCliInstallations(
     }
   })
   const bootstrap = nativeBootstrapPending(home)
-  let activationWaiting = false
-  if (!bootstrap && native?.target && RELEASE_TARGETS.includes(native.target as ReleaseTarget)) {
-    try {
-      activationWaiting = new Installation({ root, target: native.target as ReleaseTarget,
-        distribution: distribution instanceof Distribution ? distribution : new Distribution(RELEASE_PUBLIC_KEYS) }).activationWaiting()
-    } catch { /* Unreadable or older journals remain recovery, never a waiting success. */ }
-  }
+  let activationWaiting = false, missingRetained = false
   let recovery: string | undefined
-  if (bootstrap && native?.target && RELEASE_TARGETS.includes(native.target as ReleaseTarget)) {
+  if (native?.target && RELEASE_TARGETS.includes(native.target as ReleaseTarget)) {
     try {
-      // Rare interrupted-bootstrap diagnosis: authenticate the staged bytes
-      // before recommending any executable. Normal command inspection does not
-      // hash runtime payloads or run a recovery operation.
-      const installation = new Installation({ root, target: native.target as ReleaseTarget,
+      const installation = new Installation({ root, target: native.target as ReleaseTarget, sessionsDirectory: path.join(stateDir(env, platform), 'sessions'),
         distribution: distribution instanceof Distribution ? distribution : new Distribution(RELEASE_PUBLIC_KEYS) })
-      if (!installation.inspect().bootstrap_pending) throw new Error('Bootstrap identity changed')
-      const pending = installation.pendingRelease()
-      if (pending) recovery = nativeLifecycleCommand(pending.launcher, ['install', '--upgrade', '--version', pending.version,
-        '--channel', pending.channel, '--no-init', '--no-path', '--json'], platform)
+      activationWaiting = !bootstrap && installation.activationWaiting()
+      if (options.inspectRetainedRuntimes) missingRetained = installation.hasMissingRuntimeReferences()
+      if (bootstrap || missingRetained) {
+        if (bootstrap && !installation.inspect().bootstrap_pending) throw new Error('Bootstrap identity changed')
+        const pending = installation.pendingRelease()
+        if (pending) recovery = nativeLifecycleCommand(pending.launcher, ['install', '--upgrade', '--version', pending.version,
+          '--channel', pending.channel, '--no-init', '--no-path', '--json'], platform)
+        else if (missingRetained) recovery = nativeLifecycleCommand(native.command, ['update', '--json'], platform)
+      }
     } catch { /* An unverified executable is never recovery advice. */ }
   }
   return {
@@ -308,7 +306,7 @@ export function inspectCliInstallations(
     entries,
     native,
     transaction: { install_pending: !activationWaiting && localPathPresent(path.join(root, 'transaction.json')), activation_waiting: activationWaiting, uninstall_pending: !bootstrap && localPathPresent(path.join(root, 'uninstall.json')),
-      ...(bootstrap ? { bootstrap_pending: true as const } : {}), ...(recovery ? { recovery_command: recovery } : {}) },
+      ...(bootstrap ? { bootstrap_pending: true as const } : {}), ...(missingRetained ? { missing_retained_runtime: true as const } : {}), ...(recovery ? { recovery_command: recovery } : {}) },
     update_owner: native === null ? null : 'native',
     invoking_adapter: invokingProof ? { artifact_path: invokingProof.proof.executable,
       version: invokingProof.proof.manifest.adapter_version, source_revision: invokingProof.proof.manifest.native.source_revision } : null,
@@ -351,6 +349,12 @@ export function cliBinReadiness(
     detail: 'the first native upgrade is interrupted; its exact candidate must finish recovery',
     remedy: { by: 'cli', summary: inspection.transaction.recovery_command ? 'resume the authenticated staged candidate'
       : 'inspect the interrupted bootstrap; its candidate could not be authenticated',
+      ...(inspection.transaction.recovery_command ? { command: inspection.transaction.recovery_command } : {}) },
+  }
+  if (inspection.transaction.missing_retained_runtime && !inspection.transaction.uninstall_pending && inspection.transaction.activation_waiting) return {
+    id: 'cli-bin', title: 'notifai command', status: 'gap', technical: inspection,
+    detail: 'a session lists a missing retired runtime and an update is staged',
+    remedy: { by: 'cli', summary: 'run the verified candidate installer to reassess the retained work',
       ...(inspection.transaction.recovery_command ? { command: inspection.transaction.recovery_command } : {}) },
   }
   if (inspection.transaction.uninstall_pending || inspection.transaction.install_pending) return {

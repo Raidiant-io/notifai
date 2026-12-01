@@ -79,3 +79,5 @@ export class ContinuityPending extends Error {
     super(`The candidate is staged; existing work is preserved. ${reason}`)
   }
 }
+
+export class MissingRetainedRuntime extends ContinuityPending {}

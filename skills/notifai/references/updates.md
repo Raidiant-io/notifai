@@ -158,6 +158,12 @@ owners. `--abandon` discards only an activation that has not committed; it
 preserves runtime versions and data and refuses to undo a committed update.
 Recovery flags cannot be combined with update, channel or guidance operations.
 
+When an update reports a missing retained runtime, use the exact
+`recovery_command` from `notifai doctor --json` or `notifai update --check
+--json`. On an older CLI, `notifai update --repair --json` prints the verified
+candidate command for a staged update. Preserve session files, pending answers,
+and message caches. See [recovering an update](https://github.com/Raidiant-io/notifai/blob/main/docs/USAGE.md#recover-an-update-after-deleting-old-runtime-directories).
+
 ### Local integration faults
 
 When a local integrity notice appears, run `notifai doctor --json`, identify the

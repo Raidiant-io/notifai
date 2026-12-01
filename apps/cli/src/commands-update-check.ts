@@ -26,7 +26,8 @@ export async function cliUpdateCheckCommand(
     return EXIT.usage
   }
   const version = packageVersion()
-  const installation = inspectCliInstallations(deps.env, deps.hookPlatform ?? process.platform, { inspectExecutionDomain: true })
+  const automatic = automaticUpdateReport(deps.env, { runsHere: automaticUpdatesRunHere(deps.hookPlatform ?? process.platform) })
+  const installation = inspectCliInstallations(deps.env, deps.hookPlatform ?? process.platform, { inspectExecutionDomain: true, inspectRetainedRuntimes: automatic.waiting_for.includes('missing-retained-runtime') })
   const discovery = await discoverCliUpdate({ env: deps.env, fetchImpl: deps.fetchImpl, current: installation.effective?.version ?? version })
   const { tags, newer, available } = discovery
   const readiness = await assessReadiness(deps, { json: true })
@@ -40,7 +41,6 @@ export async function cliUpdateCheckCommand(
   const toolNotesVerified = owner?.harness === 'codex' && owner.sessionId !== undefined
     ? codexToolHookReady(deps, owner.sessionId) : null
   const bundle = shippedSkillBundle(version ?? undefined)
-  const automatic = automaticUpdateReport(deps.env, { runsHere: automaticUpdatesRunHere(deps.hookPlatform ?? process.platform) })
   const installsItself = automatic.automatic.enabled && automatic.automatic.runs_here
   const report = {
     ok: true,
@@ -55,6 +55,7 @@ export async function cliUpdateCheckCommand(
     discovery_error: discovery.error,
     available_version: newer,
     ...automatic,
+    ...(installation.transaction.recovery_command ? { recovery_command: installation.transaction.recovery_command } : {}),
     // A hub still on an earlier build than the active one, and what it waits for before it hands over.
     hub_handover: hubHandoverReport(deps.env),
     update_command: updateCliCommand(deps),

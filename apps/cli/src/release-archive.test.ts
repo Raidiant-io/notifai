@@ -16,10 +16,10 @@ afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: 
 const { publicKey, privateKey } = generateKeyPairSync('ed25519')
 const distribution = new Distribution({ fixture: publicKey.export({ type: 'spki', format: 'pem' }).toString() })
 const hash = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex')
-async function fixture(zip: boolean, fault?: 'extra' | 'missing' | 'tampered' | 'traversal' | 'symlink') {
+async function fixture(zip: boolean, fault?: 'extra' | 'missing' | 'tampered' | 'traversal' | 'symlink', launcher = 'launcher') {
   const root = mkdtempSync(path.join(os.tmpdir(), 'notifai-archive-')); roots.push(root)
   const extension = zip ? '.exe' : ''
-  const entries: [string, string][] = [[`notifai${extension}`, 'launcher'], [`notifai-runtime${extension}`, 'runtime'],
+  const entries: [string, string][] = [[`notifai${extension}`, launcher], [`notifai-runtime${extension}`, 'runtime'],
     ['licenses/NOTICE.txt', 'Keep this notice']]
   const target = zip ? 'bun-windows-x64' as const : 'bun-linux-x64' as const
   if (fault === 'extra') entries.push(['unexpected', 'surprise'])
@@ -41,7 +41,7 @@ async function fixture(zip: boolean, fault?: 'extra' | 'missing' | 'tampered' | 
   }
   const payload = Buffer.from(JSON.stringify({ schema: 1, version: '1.0.0', source_revision: 'a'.repeat(40),
     store_schema: 1, launcher_schema: 1, artifacts: [{ target, filename: `notifai-1.0.0-${target.slice(4)}.${zip ? 'zip' : 'tar.gz'}`,
-      bytes: bytes.length, sha256: hash(bytes), runtime_sha256: hash('runtime'), launcher_sha256: hash('launcher'),
+      bytes: bytes.length, sha256: hash(bytes), runtime_sha256: hash('runtime'), launcher_sha256: hash(launcher),
       materials: [{ path: 'licenses/NOTICE.txt', bytes: 16, sha256: hash('Keep this notice') }] }] }))
   const signedInventory = JSON.stringify({ key_id: 'fixture', payload: payload.toString('base64'),
     signature: sign(null, releaseSigningMessage('inventory', payload), privateKey).toString('base64') })
@@ -55,6 +55,18 @@ it.each([false, true])('authenticates and retains every release material (zip=%s
   const build = install.stage({ directory, signedInventory: input.signedInventory })
   expect(readFileSync(path.join(input.root, 'managed/versions', build, 'licenses/NOTICE.txt'), 'utf8')).toBe('Keep this notice')
   expect(readdirSync(input.parent)).toHaveLength(1)
+})
+
+it.skipIf(process.platform === 'win32')('runs the extracted self-check in the candidate directory before the managed root exists', async () => {
+  const identity = { version: '1.0.0', sourceRevision: 'a'.repeat(40), sourceDirty: false, target: 'bun-linux-x64' }
+  const launcher = `#!/bin/sh
+test "$1" = self-check && test "$2" = --json && test -f ./licenses/NOTICE.txt || exit 1
+echo '${JSON.stringify({ ok: true, build: identity })}'
+`
+  const input = await fixture(false, undefined, launcher)
+  const directory = await extractReleaseArchive(input)
+  const install = new Installation({ root: path.join(input.root, 'managed'), target: input.target, distribution })
+  expect(install.stage({ directory, signedInventory: input.signedInventory })).toMatch(/^[a-f0-9]{64}$/)
 })
 
 it.each([false, true])('rejects malformed signed archives before writing anything (zip=%s)', async zip => {

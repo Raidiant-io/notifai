@@ -283,6 +283,7 @@ export function hubHandoverReport(env: NodeJS.ProcessEnv): HubHandoverReport | n
 }
 
 const WAIT_TEXT: Record<HandoverWait, string> = {
+  'missing-retained-runtime': 'a retained runtime is missing; run notifai doctor --json for its recovery command',
   'answer-delivering': 'it is handing an answer to its agent',
   'wake-writing': 'it is writing a wake into a session',
   'question-unattended': 'it runs a question owner for a session it does not attend',

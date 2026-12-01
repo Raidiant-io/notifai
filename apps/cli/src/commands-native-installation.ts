@@ -40,7 +40,7 @@ function resumeIntegration(deps: CommandDeps, executable: string, from: string):
   // The immutable native launcher sanitizes pre-entrypoint runtime controls.
   // Never launch the current (old) process or a command selected through PATH.
   const result = spawnSync(executable, ['update', '--resume', '--json', '--from', from], {
-    cwd: deps.cwd, env: deps.env, encoding: 'utf8', windowsHide: true,
+    cwd: path.dirname(executable), env: deps.env, encoding: 'utf8', windowsHide: true,
     timeout: 120_000, maxBuffer: 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
   })
   if (result.error) return { ok: false, integration_complete: false,

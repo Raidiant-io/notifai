@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "behavior_digest": "sha256:3b00f0ea0f355977df155d8725ec333d183000e2b5646262d2e03476a58b3ec4",
-  "outcome": "reviewed-no-impact",
+  "behavior_digest": "sha256:b736993baba15e48e766decf673d69916c9794421ca3faeae16bf09c023d3544",
+  "outcome": "guidance-updated",
   "surfaces_reviewed": [
     "lifecycle-hooks",
     "notifai-skill",
@@ -9,5 +9,5 @@
     "cli-readiness",
     "domain-terms"
   ],
-  "reason": "Runtime housekeeping protects running executables and pending session work across updates. The existing update, cleanup and rollback commands retain their interfaces. The release note describes reclamation after a reboot. Agents follow the existing lifecycle, setup, readiness and question-routing instructions."
+  "reason": "The update reference and usage guide explain how to run the authenticated staged installer. Doctor and update checks identify missing retained runtimes. Session work survives ownership transfer and uses the existing hook, delivery, setup and domain contracts."
 }

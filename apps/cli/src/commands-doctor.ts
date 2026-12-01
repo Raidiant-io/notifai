@@ -628,7 +628,7 @@ export async function assessReadiness(
     if (reused !== null) {
       return {
         states: planGapLast([
-          cliBinReadiness(deps.env, deps.hookPlatform ?? process.platform, { nativeHome: deps.hookAdapterHome, invokingNpmAdapterArtifact: deps.invokingNpmAdapterArtifact, inspectExecutionDomain: true }),
+          cliBinReadiness(deps.env, deps.hookPlatform ?? process.platform, { nativeHome: deps.hookAdapterHome, invokingNpmAdapterArtifact: deps.invokingNpmAdapterArtifact, inspectExecutionDomain: true, inspectRetainedRuntimes: true }),
           projectEnablementReadiness(deps, config),
           projectReadiness(deps, config),
           reused.credential,
@@ -651,7 +651,7 @@ export async function assessReadiness(
   let accountClient: ApiClient | null = null
   let accountDevices: RoutableDevice[] | null = null
 
-  states.push(cliBinReadiness(deps.env, deps.hookPlatform ?? process.platform, { nativeHome: deps.hookAdapterHome, invokingNpmAdapterArtifact: deps.invokingNpmAdapterArtifact, inspectExecutionDomain: true }))
+  states.push(cliBinReadiness(deps.env, deps.hookPlatform ?? process.platform, { nativeHome: deps.hookAdapterHome, invokingNpmAdapterArtifact: deps.invokingNpmAdapterArtifact, inspectExecutionDomain: true, inspectRetainedRuntimes: true }))
   states.push(projectEnablementReadiness(deps, config))
   states.push(projectReadiness(deps, config))
 
@@ -1746,6 +1746,7 @@ function hookChecks(deps: CommandDeps, codexTrust: CodexTrust): HookCheck[] {
     {
       ...(runningArtifact === undefined ? {} : { runningArtifactPath: runningArtifact }),
       currentVersion: packageVersion(),
+      inspectRetainedRuntimes: true,
       nativeHome: deps.hookAdapterHome,
       invokingNpmAdapterArtifact: deps.invokingNpmAdapterArtifact,
     },

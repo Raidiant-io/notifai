@@ -32,7 +32,7 @@ import { hubSupported } from './hub-ipc.js'
 import { withFileLock } from './file-lock.js'
 import { claimNow, type PendingNotice } from './pending-notice.js'
 import type { Installation } from './installation.js'
-import { ContinuityPending } from './local-continuity.js'
+import { ContinuityPending, MissingRetainedRuntime } from './local-continuity.js'
 import type { Logger } from './logging.js'
 import { compareReleasePrecedence, isPrerelease, isSemVer } from './version.js'
 
@@ -49,6 +49,7 @@ export type WaitingReason =
   | 'session-child-incompatible'
   /** The local continuity contract does not admit the new build yet. */
   | 'continuity'
+  | 'missing-retained-runtime'
   /** An installation transaction or uninstall is in progress. */
   | 'installation-busy'
   /** The staged build could not report what activating it would change. */
@@ -79,7 +80,7 @@ export function automaticUpdatesRunHere(platform: NodeJS.Platform = process.plat
 }
 
 /** Reasons the User (or an explicit update) must act on; waiting alone clears by itself. */
-const NEEDS_ACTION: ReadonlySet<WaitingReason> = new Set(['hook-approval', 'session-child-incompatible', 'continuity', 'candidate-unverified'])
+const NEEDS_ACTION: ReadonlySet<WaitingReason> = new Set(['hook-approval', 'session-child-incompatible', 'continuity', 'missing-retained-runtime', 'candidate-unverified'])
 
 /**
  * A staged update the updater cannot activate by itself, or one held back for
@@ -252,7 +253,7 @@ export async function attemptAutomaticUpdate(host: AutomaticUpdateHost): Promise
     try {
       installation.activate({ build: staged.build, expectedGeneration: active.generation, source: before.source, channel })
     } catch (error) {
-      if (error instanceof ContinuityPending) return hold(host, staged.version, ['continuity'])
+      if (error instanceof ContinuityPending) return hold(host, staged.version, [error instanceof MissingRetainedRuntime ? 'missing-retained-runtime' : 'continuity'])
       throw error
     }
     return await finishActivation(host, installation, active.version, candidate.version, candidate.launcher)
@@ -281,7 +282,7 @@ async function recoverInterrupted(host: AutomaticUpdateHost, installation: Insta
   } catch (error) {
     if (error instanceof ContinuityPending) {
       const pending = installation.pendingRelease()
-      return hold(host, pending?.version ?? null, ['continuity'])
+      return hold(host, pending?.version ?? null, [error instanceof MissingRetainedRuntime ? 'missing-retained-runtime' : 'continuity'])
     }
     throw error
   }

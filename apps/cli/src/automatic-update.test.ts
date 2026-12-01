@@ -25,6 +25,7 @@ import { releaseChannelCommand } from './commands-release-channel.js'
 import { beginSessionIncarnation,lifecycleStamp,readSessionState,sessionStatePath,writeSessionState } from './hook-session-state.js'
 import { grokTerminalStartPath,recordGrokTerminalStart } from './grok-terminal-session.js'
 import { Installation } from './installation.js'
+import { RuntimeRetention } from './runtime-retention.js'
 import { nullLogger } from './logging.js'
 import { processStartTime } from './process-identity.js'
 import { Distribution,releaseSigningMessage } from './release-distribution.js'
@@ -151,7 +152,6 @@ describe('automatic updates', () => {
       f.point('stable', version)
       await f.installation.installRelease({ channel: 'stable', source: 'manual', expectedGeneration: generation })
     }
-    const { RuntimeRetention } = await import('./runtime-retention.js')
     const builds = readdirSync(path.join(f.options.root, 'versions'))
     const active = f.installation.inspect().active!
     const retired = builds.find(build => build !== active.active && build !== active.previous)!
@@ -203,6 +203,88 @@ describe('automatic updates', () => {
     use = 'clear'
     expect(cleanup.cleanup(active.generation).removed).toEqual([retired])
     expect(cleanup.rollback(active.generation).active.active).toBe(active.previous)
+  })
+
+  it('carries a verified missing generation through two updates, preserving a cached note until an absence fence passes', async () => {
+    const f = fixture()
+    let boot = randomUUID()
+    const installation = new Installation({ ...f.options, bootIdentity: () => boot })
+    for (const [generation, version] of ['1.0.0', '1.1.0', '1.2.0'].entries()) {
+      await f.publish(version); f.point('stable', version)
+      await installation.installRelease({ channel: 'stable', source: 'manual', expectedGeneration: generation })
+    }
+    const root = f.options.root, id = JSON.parse(readFileSync(path.join(root, 'install.json'), 'utf8')).id
+    const active = installation.inspect().active!
+    const retired = readdirSync(path.join(root, 'versions')).find(build => ![active.active, active.previous].includes(build))!
+    const sessionId = 'resumable-note', file = sessionStatePath(sessionId, f.env)
+    const incarnation = beginSessionIncarnation(sessionId, f.env, { stamp: lifecycleStamp(), harnessProcess: { pid: 2147483647, start: 'prior harness' } })
+    const ref = { installation_id: id, build: retired }
+    writeSessionState(sessionId, f.env, { harness: 'codex', runtime_builds: [ref] })
+    new RuntimeRetention(root, id, f.options.access, () => boot).retain(retired, file)
+    const cache = file.slice(0, -5) + '.inputs.json', attendance = file.slice(0, -5) + '.attendance.json'
+    const note = { message_id: 'sm_fixture', kind: 'note', body: 'Keep this note.', created_at: new Date().toISOString(), agent_acknowledgement_text_required: true }
+    const lease = { session_id: sessionId, incarnation: incarnation.incarnation, generation: 2 }
+    writeFileSync(cache, JSON.stringify({ ...lease, messages: [note] }))
+    writeFileSync(attendance, JSON.stringify({ ...lease, phase: 'exited' }))
+    const original = readFileSync(cache)
+    rmSync(path.join(root, 'versions', retired), { recursive: true })
+    await f.publish('1.3.0'); f.point('stable', '1.3.0')
+    // An unsettled delivery writer still owns its generation.
+    const journal = file.slice(0, -5) + '.deliveries'
+    writeFileSync(journal, JSON.stringify({ session_id: sessionId, entries: [{ attempt_id: 'attempt_fixture', stage: 'writing',
+      subject: { type: 'session_message', message_id: note.message_id }, writer: { pid: process.pid, start: processStartTime(process.pid)! } }] }))
+    expect(await attemptAutomaticUpdate(host(f, { installation: () => installation }).host)).toMatchObject({
+      outcome: 'waiting', waiting_for: ['missing-retained-runtime'],
+    })
+    expect(installation.pendingRelease()?.version).toBe('1.3.0')
+    expect(readSessionState(sessionId, f.env).runtime_builds).toEqual([ref])
+    rmSync(journal)
+    const receipt = path.join(root, 'runtime-retention', retired, 'retired.json')
+    const valid = readFileSync(receipt, 'utf8')
+    writeFileSync(receipt, JSON.stringify({ ...JSON.parse(valid), signed_inventory: '{}' }))
+    expect(() => installation.recover()).toThrow(/missing/)
+    writeFileSync(receipt, valid)
+    expect(installation.recover().active?.generation).toBe(4)
+    installation.cleanup(4)
+    expect(readSessionState(sessionId, f.env).runtime_builds).toEqual([ref])
+    await f.publish('1.4.0'); f.point('stable', '1.4.0')
+    await installation.installRelease({ channel: 'stable', source: 'manual', expectedGeneration: 4 })
+    boot = randomUUID()
+    installation.cleanup(5)
+    expect(readSessionState(sessionId, f.env).runtime_builds).toEqual([{ installation_id: id, build: installation.inspect().active!.active }])
+    expect(readFileSync(cache)).toEqual(original)
+    expect(readdirSync(path.join(root, 'versions'))).not.toContain(retired)
+  })
+
+  it('transfers ended acknowledgement debt only after checking the retained images and the exact incarnation', async () => {
+    const f = fixture()
+    let use: 'clear' | 'in_use' = 'in_use'
+    const installation = new Installation({ ...f.options, bootIdentity: () => '11111111-1111-4111-8111-111111111111',
+      fileUse: () => ({ status: use, processes: [] }) })
+    for (const [generation, version] of ['1.0.0', '1.1.0', '1.2.0'].entries()) {
+      await f.publish(version); f.point('stable', version)
+      await installation.installRelease({ channel: 'stable', source: 'manual', expectedGeneration: generation })
+    }
+    const root = f.options.root, id = JSON.parse(readFileSync(path.join(root, 'install.json'), 'utf8')).id
+    const active = installation.inspect().active!
+    const retired = readdirSync(path.join(root, 'versions')).find(build => ![active.active, active.previous].includes(build))!
+    const sessionId = 'ended-debt', file = sessionStatePath(sessionId, f.env)
+    const incarnation = beginSessionIncarnation(sessionId, f.env, { stamp: lifecycleStamp(), harnessProcess: { pid: 2147483647, start: 'prior harness' } })
+    const ref = { installation_id: id, build: retired }
+    const debt = [{ request_id: 'req_example', recorded_at: NOW, text_required: true }]
+    writeSessionState(sessionId, f.env, { harness: 'codex', runtime_builds: [ref], acknowledgement_due: debt })
+    new RuntimeRetention(root, id, f.options.access).retain(retired, file)
+    const end = (key: string) => writeFileSync(file.slice(0, -5) + '.ended', JSON.stringify({ ends: key, stamp: lifecycleStamp() }))
+    end('different-incarnation')
+    const reason = () => installation.cleanup(3).retained.find(item => item.build === retired)?.reason
+    expect(reason()).toBe('durable_owner')
+    end(incarnation.key)
+    expect(reason()).toBe('runtime_in_use')
+    expect(readSessionState(sessionId, f.env).runtime_builds).toEqual([ref])
+    use = 'clear'
+    expect(reason()).toBe('retired_this_boot')
+    expect(readSessionState(sessionId, f.env)).toEqual({ harness: 'codex', acknowledgement_due: debt,
+      runtime_builds: [{ installation_id: id, build: active.active }] })
   })
 
   it('activates with a Grok terminal start marker and other non-session files in the sessions directory', async () => {

@@ -43,6 +43,32 @@ It waits when it would change Codex or Claude Code hook definitions, because
 Codex makes you approve changed hooks again and Claude Code applies them to
 running sessions at once. `notifai update` installs it when you're ready.
 
+### Recover an update after deleting old runtime directories
+
+If an update says “A retained runtime cannot be authenticated,” a session may
+still list a version that was removed from the installation. Open a terminal
+in your home directory and run:
+
+```sh
+notifai update --json
+```
+
+If an automatic update already staged a release and the command says to
+recover the pending transaction, run `notifai update --repair --json`.
+When the update reports `continuity_pending`, copy and run the complete
+`recovery_command` it prints. The installed CLI checks the release signature
+and the staged executable hashes before naming the candidate. The command
+runs that exact candidate's installer, which checks the recorded work again.
+Use a release that includes missing-runtime recovery. If an earlier candidate
+is waiting, `notifai update --abandon --json` abandons the uncommitted update;
+run `notifai update --json` again after the recovery release reaches your channel.
+
+`notifai doctor --json` in the recovery release identifies missing retained
+runtimes and gives the exact command for a staged update. If work still
+requires a missing executable or its identity cannot be verified, the update
+stays staged. Leave the session files in place. Once recovery succeeds, use
+`notifai update` normally for subsequent releases.
+
 ## Setup and Machine approval
 
 `notifai init` is one setup flow and is safe to run again. It asks one

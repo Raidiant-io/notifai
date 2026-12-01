@@ -8,7 +8,8 @@ import { withFileLock } from './file-lock.js'
 import { canonicalPath } from './local-path.js'
 import { isSessionFileStem, sanitizeSessionId } from './config.js'
 import { processIdentityLiveness, type ProcessIdentity } from './process-identity.js'
-import { LIFECYCLE_END_STATES } from '@raidiant/notifai-protocol'
+import { isDeepStrictEqual } from 'node:util'
+import { isRecordHarnessAnswerRequest, LIFECYCLE_END_STATES } from '@raidiant/notifai-protocol'
 import { validRuntimeBuildReference, type RuntimeBuildReference } from './launch-self.js'
 import { inspectOpenclawHosts } from './openclaw-host-state.js'
 
@@ -163,6 +164,17 @@ export class RuntimeRetention {
   private ownedRecord(record: Record<string, unknown> | null): record is Record<string, unknown> {
     return record?.['schema'] === 1 && record['installation_id'] === this.installationId
   }
+  private goneIncarnation(file: string, state: Record<string, unknown>): Record<string, unknown> | null {
+    if (!['codex', 'claude-code'].includes(String(state['harness']))) return null
+    const incarnation = this.read(file.slice(0, -5) + '.incarnation.json')
+    return typeof incarnation?.['key'] === 'string' && incarnation['key'].length > 0 &&
+      typeof incarnation['incarnation'] === 'string' && /^inc_[A-Za-z0-9_-]{10,64}$/.test(incarnation['incarnation']) &&
+      knownStamp(incarnation['start']) && goneProcess(incarnation['harness_process']) ? incarnation : null
+  }
+  private endedIncarnation(file: string, incarnation: Record<string, unknown>): boolean {
+    const ended = this.read(file.slice(0, -5) + '.ended')
+    return ended?.['ends'] === incarnation['key'] && knownStamp(ended?.['stamp'])
+  }
   /** Dormant debt belongs to its original session, not the update.
    * Carry understood records unchanged; neither their age nor a remote 404
    * settles them. A live or unprovable harness lifetime cannot use this exception.
@@ -178,17 +190,8 @@ export class RuntimeRetention {
         (message['queued_context'] === undefined || typeof message['queued_context'] === 'string') &&
         message['openclaw_generation'] === undefined
     }) : records.every(value => knownRequestDebt(field, value)))) return false
-    const incarnation = this.read(`${file.slice(0, -5)}.incarnation.json`)
-    const gone = typeof incarnation?.['key'] === 'string' && incarnation['key'].length > 0 &&
-      typeof incarnation['incarnation'] === 'string' && /^inc_[A-Za-z0-9_-]{10,64}$/.test(incarnation['incarnation']) &&
-      knownStamp(incarnation['start']) &&
-      goneProcess(incarnation['harness_process'])
-    if (!gone || messages) return gone
-    // Waiting answers may still need a foreground handoff. Only an exact
-    // ended incarnation makes those records dormant; process absence alone
-    // does not retire a question or promise delivery to a resumed session.
-    const ended = this.read(`${file.slice(0, -5)}.ended`)
-    return ended?.['ends'] === incarnation!['key'] && knownStamp(ended?.['stamp'])
+    const incarnation = this.goneIncarnation(file, state)
+    return incarnation !== null && (messages || this.endedIncarnation(file, incarnation))
   }
   private currentBoot(): string | null {
     const value = this.boot()
@@ -196,12 +199,20 @@ export class RuntimeRetention {
   }
   /** Caller holds installation.lock. Recovery deliberately retires again in
    * the recovery boot, conservatively retaining a partially committed update. */
-  activate(from: string | null, to: string): void {
+  activate(from: string | null, to: string, signedInventory?: string): void {
     if (from === to) return
-    if (from !== null) this.save(this.file(from, 'retired.json'), { boot: this.currentBoot() })
+    if (from !== null) this.save(this.file(from, 'retired.json'), { boot: this.currentBoot(), ...(signedInventory ? { signed_inventory: signedInventory } : {}) })
     const file = this.file(to, 'retired.json')
     this.parents(file)
     rmSync(file, { force: true })
+  }
+  retirement(build: string): { signedInventory?: string } {
+    const record = this.read(this.file(build, 'retired.json'))
+    if (!this.ownedRecord(record) || !(record['boot'] === null || bootId(record['boot'])) ||
+        !(record['signed_inventory'] === undefined || typeof record['signed_inventory'] === 'string')) {
+      throw new Error('Unverified runtime retirement')
+    }
+    return typeof record['signed_inventory'] === 'string' ? { signedInventory: record['signed_inventory'] } : {}
   }
   /** Caller holds the referenced session's existing state lock. Publish the
    * index and current boot BEFORE the reference can be released or handed off. */
@@ -297,6 +308,95 @@ export class RuntimeRetention {
       }, { waitMs: 5_000, strictRelease: true })
     }
   }
+  private sessionPending(file: string, state: Record<string, unknown>, purpose: 'uninstall' | 'activation' | 'cleanup' | 'handoff',
+    sessionPending: boolean, ended = false): boolean {
+    for (const field of ['pending', 'retiring', 'waiting_answers', 'delivered_answers', 'acknowledgement_due',
+      'message_acknowledgement_due', 'openclaw_foreground_replies']) {
+      const value = state[field]
+      if (value !== undefined && !Array.isArray(value)) throw new Error('Uncertain pending work')
+      if (Array.isArray(value) && value.length > 0 && !((purpose === 'activation' || purpose === 'handoff') &&
+          (field === 'retiring' && value.every(deferredRetirement) ||
+           this.dormantDebt(file, state, field, value)))) sessionPending = true
+    }
+    if (state['accepted'] !== undefined) sessionPending = true
+    const native = state['native_answer_operations']
+    if (native !== undefined && (!Array.isArray(native) || native.some(item => item === null || typeof item !== 'object'))) {
+      throw new Error('Uncertain native answer state')
+    }
+    if (Array.isArray(native)) for (const item of native) {
+      const acknowledgement = item.acknowledgement
+      if (acknowledgement === undefined) {
+        const registrations = state['codex_question_bindings']
+        const terminated = ended && item.request_id === undefined && item.report === undefined &&
+          typeof item.acknowledgement_text === 'string' && typeof item.question_id === 'string' && /^q_[A-Za-z0-9_-]+$/.test(item.question_id) &&
+          typeof item.operation_id === 'string' && typeof item.service_identity?.machine_id === 'string' &&
+          typeof item.service_identity.base_url === 'string' &&
+          isRecordHarnessAnswerRequest({ session_id: state['session_id'], submission_id: item.submission_id, answers: item.answers }) &&
+          Array.isArray(registrations) && registrations.some(registration => registration?.terminated === true &&
+            registration.question_id === item.question_id && registration.confirmed_request_id === undefined &&
+            isDeepStrictEqual(registration.service_identity, item.service_identity))
+        if (!terminated) sessionPending = true
+        continue
+      }
+      if (!acknowledgement || typeof acknowledgement !== 'object' ||
+          typeof acknowledgement.text !== 'string' || typeof acknowledgement.created_at !== 'string' ||
+          !Number.isFinite(Date.parse(acknowledgement.created_at)) ||
+          !item.report || !Number.isSafeInteger(item.report.reply_seq) || item.report.reply_seq < 1 ||
+          typeof item.report.reply_id !== 'string' || !/^rpl_[A-Za-z0-9_-]+$/.test(item.report.reply_id) ||
+          typeof item.request_id !== 'string' || !/^req_[A-Za-z0-9_-]+$/.test(item.request_id)) throw new Error('Uncertain native acknowledgement')
+    }
+    // A dead writer's content-free wake cannot keep a quiet upgrade
+    // pending forever. Input caches, delivery journals and serving
+    // answer/acknowledgement debt above remain independent barriers.
+    if (state['input_wake'] !== undefined && !((purpose === 'activation' || purpose === 'handoff') &&
+        abandonedWake(state['input_wake']))) sessionPending = true
+    if (purpose === 'cleanup' || purpose === 'handoff') {
+      // Foreground handoffs can outlive their entry in the pending queue.
+      for (const field of ['claude_picker', 'claude_picker_presented', 'claude_picker_cancelled',
+        'claude_picker_closed']) if (state[field] !== undefined) sessionPending = true
+      const timer = state['input_waiting'] as Record<string, unknown> | undefined
+      if (timer !== undefined && !(ended && timer && Number.isFinite(timer['since']) &&
+          Object.entries(timer).every(([key, value]) => ['since', 'checked_at', 'notified_at', 'free_since'].includes(key) && Number.isFinite(value)))) sessionPending = true
+      for (const field of ['claude_handbacks', 'codex_terminal_observations']) {
+        if (state[field] !== undefined && !(Array.isArray(state[field]) && state[field].length === 0)) sessionPending = true
+      }
+      for (const field of ['orca_chat_sent', 'codex_terminal_conflicts']) {
+        const entries = state[field]
+        if (entries !== undefined && (!Array.isArray(entries) || entries.some(entry => entry?.shown !== true))) sessionPending = true
+      }
+      const blocking = state['orca_blocking']
+      if (blocking !== undefined && (!Array.isArray(blocking) || blocking.some(entry =>
+        !(entry?.ended === true || entry?.presented === true) || entry.ack !== undefined && entry.ack?.shown !== true))) sessionPending = true
+    }
+    return sessionPending
+  }
+  /** The session and delivery locks are held. Portable debt stays byte-for-byte
+   * intact. An unresolved writer, stale incarnation evidence or unknown work
+   * never authorizes switching its executable owner. */
+  private transferableLocked(file: string, state: Record<string, unknown>): boolean {
+    const incarnation = this.goneIncarnation(file, state)
+    if (!incarnation) return false
+    const ended = this.endedIncarnation(file, incarnation)
+    if (this.sessionPending(file, state, 'handoff', false, ended)) return false
+    if (!this.pendingSidecarsLocked(file, true)) return true
+    const stem = file.slice(0, -5)
+    const journal = this.read(stem + '.deliveries', 16 * 1024 * 1024)
+    if (Array.isArray(journal?.['entries']) && journal['entries'].some(entry => entry.reported === undefined)) return false
+    const inputs = this.read(stem + '.inputs.json', 16 * 1024 * 1024)
+    const attendance = this.read(stem + '.attendance.json')
+    return inputs !== null && inputs['incarnation'] === incarnation['incarnation'] &&
+      Array.isArray(inputs['messages']) && inputs['messages'].every(message => message.kind === 'note' && Number.isFinite(Date.parse(message.created_at))) &&
+      attendance?.['phase'] === 'exited' && attendance['session_id'] === state['session_id'] &&
+      attendance['incarnation'] === inputs['incarnation'] && Number.isSafeInteger(inputs['generation']) &&
+      (inputs['generation'] === attendance['generation'] || ended && attendance['generation'] === null && attendance['accepts_messages'] === false)
+  }
+  canTransfer(session: RuntimeOwnerInspection['sessions'][number]): boolean {
+    return withFileLock(session.file + '.lock', () => {
+      const state = this.read(session.file, 16 * 1024 * 1024)
+      if (!state || createHash('sha256').update(readFileSync(session.file)).digest('hex') !== session.digest) return false
+      return withFileLock(session.file.slice(0, -5) + '.deliveries.lock', () => this.transferableLocked(session.file, state))
+    })
+  }
   /** Work inventory across the current state root and every indexed root.
    * Include unindexed siblings: legacy work in a discovered root still counts.
    * This is a work inventory, never process-absence or deletion authority. The
@@ -390,49 +490,7 @@ export class RuntimeRetention {
             const references = state['runtime_builds'] === undefined ? [] : state['runtime_builds']
             if (!Array.isArray(references) || references.some(item => !item || !uuid(item.installation_id) ||
                 typeof item.build !== 'string' || !/^[a-f0-9]{64}$/.test(item.build))) throw new Error('Uncertain runtime references')
-            for (const field of ['pending', 'retiring', 'waiting_answers', 'delivered_answers', 'acknowledgement_due',
-              'message_acknowledgement_due', 'openclaw_foreground_replies']) {
-              const value = state[field]
-              if (value !== undefined && !Array.isArray(value)) throw new Error('Uncertain pending work')
-              if (Array.isArray(value) && value.length > 0 && !(purpose === 'activation' &&
-                  (field === 'retiring' && value.every(deferredRetirement) ||
-                   this.dormantDebt(file, state, field, value)))) sessionPending = true
-            }
-            if (state['accepted'] !== undefined) sessionPending = true
-            const native = state['native_answer_operations']
-            if (native !== undefined && (!Array.isArray(native) || native.some(item => item === null || typeof item !== 'object'))) {
-              throw new Error('Uncertain native answer state')
-            }
-            if (Array.isArray(native)) for (const item of native) {
-              const acknowledgement = item.acknowledgement
-              if (acknowledgement === undefined) { sessionPending = true; continue }
-              if (!acknowledgement || typeof acknowledgement !== 'object' ||
-                  typeof acknowledgement.text !== 'string' || typeof acknowledgement.created_at !== 'string' ||
-                  !Number.isFinite(Date.parse(acknowledgement.created_at)) ||
-                  !item.report || !Number.isSafeInteger(item.report.reply_seq) || item.report.reply_seq < 1 ||
-                  typeof item.report.reply_id !== 'string' || !/^rpl_[A-Za-z0-9_-]+$/.test(item.report.reply_id) ||
-                  typeof item.request_id !== 'string' || !/^req_[A-Za-z0-9_-]+$/.test(item.request_id)) throw new Error('Uncertain native acknowledgement')
-            }
-            // A dead writer's content-free wake cannot keep a quiet upgrade
-            // pending forever. Input caches, delivery journals and serving
-            // answer/acknowledgement debt above remain independent barriers.
-            if (state['input_wake'] !== undefined && !(purpose === 'activation' &&
-                abandonedWake(state['input_wake']))) sessionPending = true
-            if (purpose === 'cleanup') {
-              // Foreground handoffs can outlive their entry in the pending queue.
-              for (const field of ['claude_picker', 'claude_picker_presented', 'claude_picker_cancelled',
-                'claude_picker_closed', 'input_waiting']) if (state[field] !== undefined) sessionPending = true
-              for (const field of ['claude_handbacks', 'codex_terminal_observations']) {
-                if (state[field] !== undefined && !(Array.isArray(state[field]) && state[field].length === 0)) sessionPending = true
-              }
-              for (const field of ['orca_chat_sent', 'codex_terminal_conflicts']) {
-                const entries = state[field]
-                if (entries !== undefined && (!Array.isArray(entries) || entries.some(entry => entry?.shown !== true))) sessionPending = true
-              }
-              const blocking = state['orca_blocking']
-              if (blocking !== undefined && (!Array.isArray(blocking) || blocking.some(entry =>
-                !(entry?.ended === true || entry?.presented === true) || entry.ack !== undefined && entry.ack?.shown !== true))) sessionPending = true
-            }
+            sessionPending = this.sessionPending(file, state, purpose, sessionPending)
             sessions.push({ file, sessionId, digest: createHash('sha256').update(readFileSync(file)).digest('hex'),
               builds: references.filter(item => item.installation_id === this.installationId).map(item => item.build),
               references, pending: sessionPending })
@@ -447,7 +505,7 @@ export class RuntimeRetention {
    * Older runtimes can enter through a session pin without recording this boot.
    * Fence their last possible admission BEFORE removing a pin, so a crash or
    * an already-admitted process cannot make this boot eligible for deletion. */
-  cleanupReason(build: string, inspect: () => RuntimeOwnerInspection, fileUse: (releasingPin: boolean) => string | null): string | null {
+  cleanupReason(build: string, inspect: () => RuntimeOwnerInspection, fileUse: (releasingPin: boolean) => string | null, successor?: string, missing = false): string | null {
     try {
       const boot = this.currentBoot()
       if (boot === null) return 'boot_identity_unknown'
@@ -458,17 +516,25 @@ export class RuntimeRetention {
       if (resumed !== null && (!this.ownedRecord(resumed) || !sameBootFormat(resumed['boot'], boot))) return 'owner_state_uncertain'
       const owners = inspect()
       if (owners.status === 'uncertain' || owners.unattributedPending ||
-          owners.sessions.some(session => session.pending && session.references.length === 0) ||
+          owners.sessions.some(session => session.pending && session.references.length === 0 && (!successor || !this.canTransfer(session))) ||
           owners.hosts.some(host => processIdentityLiveness(host) !== 'gone')) return 'owner_state_uncertain'
       for (const resident of owners.residents) {
         if (resident.runtime?.installation_id === this.installationId && resident.runtime.build !== build) continue
         if (processIdentityLiveness(resident.identity) !== 'gone') return 'resident_owner'
       }
       const pinned = owners.sessions.filter(session => session.builds.includes(build))
-      if (pinned.some(session => session.pending)) return 'durable_owner'
+      if (pinned.some(session => session.pending && (!successor || !this.canTransfer(session)))) return 'durable_owner'
       let fenced = retired['boot'] === boot
       const fence = () => {
-        if (!fenced) { this.save(file, { boot }); fenced = true }
+        if (!fenced) { this.save(file, { ...retired, boot }); fenced = true }
+      }
+      if (missing) {
+        // An unlinked mmap cannot be identified by statting its old name.
+        // Observe absence in one boot and release pins only in a later boot.
+        const absentBoot = retired['absent_boot']
+        if (absentBoot === undefined) { this.save(file, { ...retired, absent_boot: boot }); return 'runtime_absence_fenced' }
+        if (!sameBootFormat(absentBoot, boot) || absentBoot === boot || resumed?.['boot'] === boot ||
+            retired['boot'] === boot) return 'runtime_absence_fenced'
       }
       if (retired['boot'] === null) fence()
       for (const session of pinned) {
@@ -484,15 +550,20 @@ export class RuntimeRetention {
           const use = fileUse(true)
           if (use !== null) return use
           return withFileLock(`${session.file.slice(0, -5)}.deliveries.lock`, () => {
-            if (this.pendingSidecarsLocked(session.file, true)) return 'durable_owner'
+            const carriesWork = session.pending || this.pendingSidecarsLocked(session.file, true)
+            if (carriesWork && (!successor || !this.transferableLocked(session.file, state))) return 'durable_owner'
             fence()
             const remaining = session.references.filter(reference => reference.installation_id !== this.installationId || reference.build !== build)
+            if (carriesWork && successor && !remaining.some(ref => ref.installation_id === this.installationId && ref.build === successor)) {
+              this.retain(successor, session.file)
+              remaining.push({ installation_id: this.installationId, build: successor })
+            }
             const next = JSON.stringify({ ...state, runtime_builds: remaining }) + '\n'
             atomicWriteFileSync(session.file, next, { expectedContentsSha256: session.digest, requireCurrentUserOwner: true,
               prepareTemporary: temporary => this.access.beforePublish(temporary) })
             session.digest = createHash('sha256').update(next).digest('hex')
             session.references = remaining
-            session.builds = session.builds.filter(value => value !== build)
+            session.builds = remaining.filter(ref => ref.installation_id === this.installationId).map(ref => ref.build)
             return null
           })
         }, { waitMs: 5_000, strictRelease: true })

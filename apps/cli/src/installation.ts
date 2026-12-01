@@ -10,13 +10,14 @@ import { windowsUninstallCommand } from './windows-uninstall.js'
 import { atomicWriteFileSync } from './atomic-file.js'
 import { installationAccess, type InstallationAccess } from './installation-access.js'
 import { withFileLock } from './file-lock.js'
+import { historicalRuntimeContracts, historicalRuntimeTargets } from './historical-runtime-contracts.js'
 import type { Distribution, ReleaseArtifact, ReleaseChannel, ReleaseInventory, ReleaseTarget, ChannelRecord, ResolvedRelease, SeenChannel } from './release-distribution.js'
 import { compareReleasePrecedence, isPrerelease } from './version.js'
 import { ShellPathInstallation } from './installation-path.js'
 import { WindowsPathInstallation, nativeUserPathRegistry } from './installation-windows-path.js'
 import { RuntimeRetention, type RuntimeOwnerInspection } from './runtime-retention.js'
 import { currentProcessIdentity, processIdentityLiveness, type ProcessIdentity } from './process-identity.js'
-import { acceptsLocalContract, canShareLocalState, ContinuityPending, HISTORICAL_LOCAL_CONTINUITY, installedRuntime, LOCAL_CONTINUITY, type InstalledLocalContinuity } from './local-continuity.js'
+import { acceptsLocalContract, canShareLocalState, ContinuityPending, MissingRetainedRuntime, HISTORICAL_LOCAL_CONTINUITY, installedRuntime, LOCAL_CONTINUITY, type InstalledLocalContinuity } from './local-continuity.js'
 import { LEGACY_BOOTSTRAP_INVENTORIES, V1_BOOTSTRAP_INVENTORIES } from './legacy-native-bootstrap.js'
 
 export type InstallSource = 'shell' | 'powershell' | 'npm' | 'manual'
@@ -93,7 +94,7 @@ export class Installation {
     this.extension = options.target.startsWith('bun-windows-') ? '.exe' : ''
     this.probe = options.probe ?? ((directory, inventory) => {
       const launcher = path.join(directory, `notifai${this.extension}`)
-      const output = execFileSync(launcher, ['self-check', '--json'], { encoding: 'utf8', timeout: 20_000,
+      const output = execFileSync(launcher, ['self-check', '--json'], { cwd: directory, encoding: 'utf8', timeout: 20_000,
         windowsHide: true, maxBuffer: 256 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
       const result = JSON.parse(output) as { ok?: boolean; capabilities?: { local_continuity?: string; local_continuity_compatible?: unknown }; build?: { version?: string; sourceRevision?: string; sourceDirty?: boolean; target?: string } }
       if (result.ok !== true || result.build?.version !== inventory.version || result.build.sourceRevision !== inventory.source_revision ||
@@ -263,6 +264,33 @@ export class Installation {
     return installed.runtime !== undefined && this.legacyRejectionProven(version) ||
       installed.runtime?.contract === LOCAL_CONTINUITY && this.v1RejectionProven(version)
   }
+  private canCarryRetired(inventory: ReleaseInventory, signed: string, candidate: ReleaseInventory, installed: InstallRecord): boolean {
+    if (canShareLocalState(candidate, inventory, this.options.target)) return true
+    if (!installed.runtime || !acceptsLocalContract(candidate.local_continuity, installed.runtime.contract, this.options.target)) return false
+    const digest = hash(signed)
+    return inventory.schema === 1 ? LEGACY_BOOTSTRAP_INVENTORIES.includes(digest)
+      : installed.runtime.contract === LOCAL_CONTINUITY && V1_BOOTSTRAP_INVENTORIES.includes(digest)
+  }
+  /** The signed candidate carries a frozen migration table for releases which
+   * retired before receipts existed. New retirements preserve the original
+   * signed inventory independently of the executable directory. */
+  private missingBuildCompatible(build: string, retention: RuntimeRetention, candidate: ReleaseInventory, installed: InstallRecord): boolean {
+    const { signedInventory } = retention.retirement(build)
+    if (!installed.runtime || installed.runtime.target !== this.options.target ||
+        !acceptsLocalContract(candidate.local_continuity, installed.runtime.contract, this.options.target)) return false
+    if (signedInventory !== undefined) {
+      const inventory = this.options.distribution.verifyInventory(signedInventory)
+      const artifact = inventory.artifacts.find(item => item.target === this.options.target)
+      if (!artifact || this.identity(inventory, artifact) !== build) return false
+      return this.canCarryRetired(inventory, signedInventory, candidate, installed)
+    }
+    const targetIndex = historicalRuntimeTargets.indexOf(this.options.target)
+    if (targetIndex < 0) return false
+    const column = 2 + targetIndex
+    const contract = historicalRuntimeContracts.find(row => row[column] === build)?.[1]
+    return contract === 'legacy-fenced' || contract === HISTORICAL_LOCAL_CONTINUITY && installed.runtime.contract === LOCAL_CONTINUITY ||
+      acceptsLocalContract(candidate.local_continuity, contract, this.options.target)
+  }
   /** One short cross-contract boundary, under installation.lock. Existing
    * questions/owners defer it without waiting or stopping anything. Publishing
    * the enforcing identity rejects old ordinary commands, retained entrypoints and
@@ -380,8 +408,35 @@ export class Installation {
       if (!buildId(existing)) throw new ContinuityPending(build, 'An unrecognized runtime directory needs inspection.')
       if (!this.neverAdmitted(existing) && retention.reason(existing) !== null) builds.add(existing)
     }
+    let requiredByWork: Set<string> | undefined
     for (const existing of builds) {
       if (existing === build) continue
+      if (!present(this.versionDirectory(existing))) {
+        // A whole absent directory cannot admit a fresh launch. Account for
+        // possible already-running writers via the exact authenticated contract.
+        // Partial directories, a dangling symlink or an unreadable path remain
+        // verification failures. No pin or question is changed during activation.
+        try {
+          if (!installed || [active?.active, active?.previous, installed.launcherBuild].includes(existing) ||
+              liveBuilds.has(existing) || setupBuilds.has(existing)) throw new Error('An installation or live owner requires it.')
+          if (!this.missingBuildCompatible(existing, retention, candidate.inventory, installed)) throw new Error('Its retired writer contract could not be authenticated.')
+          if (!requiredByWork) {
+            const work = retention.inspectOwners(this.options.sessionsDirectory ?? this.file('sessions'), 'cleanup')
+            if (work.status === 'uncertain' || work.unattributedPending || work.hosts.some(host => processIdentityLiveness(host) !== 'gone') ||
+                work.residents.some(resident => processIdentityLiveness(resident.identity) !== 'gone' &&
+                  resident.runtime?.installation_id !== installationId)) throw new Error('Runtime ownership is uncertain.')
+            requiredByWork = new Set(work.sessions.filter(session => session.pending &&
+              session.builds.some(ref => !present(this.versionDirectory(ref))) && !retention.canTransfer(session)).flatMap(session => session.builds))
+            for (const resident of work.residents) if (resident.runtime && processIdentityLiveness(resident.identity) !== 'gone') {
+              requiredByWork.add(resident.runtime.build)
+            }
+          }
+          if (requiredByWork.has(existing)) throw new Error('An outstanding session operation still requires it.')
+        } catch (error) {
+          throw new MissingRetainedRuntime(build, `Retained runtime ${existing} is missing. ${error instanceof Error ? error.message : 'Ownership is uncertain.'} Run notifai doctor --json.`)
+        }
+        continue
+      }
       let previous: VerifiedVersion
       try { previous = this.verifyVersion(existing) } catch { throw new ContinuityPending(build, 'A retained runtime cannot be authenticated.') }
       // A completed bootstrap permanently withdrew legacy native command admission.
@@ -885,6 +940,21 @@ export class Installation {
     const build = this.stage(input)
     return { ...this.activate({ build, source: input.source, channel, expectedGeneration: 0 }), version: verified.inventory.version, reused: false }
   }
+  private missingRetentionDirectories(): Set<string> {
+    const directory = this.file('runtime-retention')
+    if (!present(directory)) return new Set()
+    this.owned(directory, true)
+    return new Set(readdirSync(directory).filter(build => buildId(build) && !present(this.versionDirectory(build))))
+  }
+  hasMissingRuntimeReferences(): boolean {
+    const installed = this.readInstall()
+    if (!installed) return false
+    const absent = this.missingRetentionDirectories()
+    if (!absent.size) return false
+    const owners = new RuntimeRetention(this.root, installed.id, this.access, this.options.bootIdentity)
+      .inspectOwners(this.options.sessionsDirectory ?? this.file('sessions'), 'activation')
+    return owners.sessions.some(session => session.builds.some(build => absent.has(build)))
+  }
   /** Exact recoverable target; no new channel discovery and no runtime change. */
   pendingRelease(): { launcher: string; version: string; channel: ReleaseChannel } | null {
     const record = this.readJson('transaction.json')
@@ -937,7 +1007,7 @@ export class Installation {
     }
     return { inventory, artifact }
   }
-  private verifyVersion(build: string): VerifiedVersion {
+  private versionInventory(build: string): string {
     this.checkRoot()
     this.owned(this.file('versions'), true)
     const directory = this.versionDirectory(build)
@@ -945,7 +1015,11 @@ export class Installation {
     const file = path.join(directory, 'inventory.json')
     this.owned(file, false)
     if (lstatSync(file).size > 256 * 1024) throw new Error('Version inventory is too large')
-    const verified = this.verifyFiles(directory, readFileSync(file, 'utf8'), true)
+    return readFileSync(file, 'utf8')
+  }
+  private verifyVersion(build: string): VerifiedVersion {
+    const directory = this.versionDirectory(build)
+    const verified = this.verifyFiles(directory, this.versionInventory(build), true)
     if (this.identity(verified.inventory, verified.artifact) !== build) throw new Error('Version directory identity mismatch')
     return { directory, ...verified }
   }
@@ -1088,6 +1162,21 @@ export class Installation {
       }
       this.assertContinuity(transaction.to.active, this.readInstall())
     }
+    const retention = new RuntimeRetention(this.root, transaction.next.id, this.access, this.options.bootIdentity)
+    let retiredInventory: string | undefined
+    if (transaction.from && transaction.from.active !== transaction.to.active) {
+      const prior = transaction.from.active
+      // A committed retry already has its retirement receipt. If the old
+      // directory subsequently disappeared, preserve the original evidence.
+      if (sameGeneration(current, transaction.to) && !present(this.versionDirectory(prior))) {
+        retiredInventory = retention.retirement(prior).signedInventory
+      } else {
+        retiredInventory = this.versionInventory(prior)
+        const inventory = this.options.distribution.verifyInventory(retiredInventory)
+        const artifact = inventory.artifacts.find(item => item.target === this.options.target)
+        if (!artifact || this.identity(inventory, artifact) !== prior) throw new Error('Retirement inventory identity mismatch')
+      }
+    }
     this.checkStable(transaction.previous, transaction.next)
     // Publication starts here; a crash from this point requires recovery.
     this.save('transaction.json', transaction)
@@ -1110,8 +1199,7 @@ export class Installation {
     this.options.observe?.('launcher')
     this.save('install.json', transaction.next)
     this.options.observe?.('metadata')
-    new RuntimeRetention(this.root, transaction.next.id, this.access, this.options.bootIdentity)
-      .activate(transaction.from?.active ?? null, transaction.to.active)
+    retention.activate(transaction.from?.active ?? null, transaction.to.active, retiredInventory)
     // Remove the exemption before launch admission can see this generation.
     // A crash here overestimates writers; it cannot admit an untracked writer.
     rmSync(this.file(`staged-runtimes/${transaction.to.active}.json`), { force: true })
@@ -1138,6 +1226,7 @@ export class Installation {
       const removed: string[] = [], retained: Array<{ build: string; reason: string; bytes: number }> = []
       const setupBuilds = new Set(this.pendingIntegrationOperations().map(item => item.build))
       this.owned(this.file('versions'), true)
+      const currentInventory = this.verifyVersion(active.active).inventory
       for (const build of readdirSync(this.file('versions'))) {
         if (!buildId(build)) continue // Staging and unrelated entries are never cleanup authority.
         let bytes = 0
@@ -1200,7 +1289,7 @@ export class Installation {
               const use = this.options.fileUse ? this.options.fileUse(observer, remaining)
                 : inspectNativeFileUse(observer, remaining, { excludeForeground: false })
               return use.status === 'clear' ? null : use.status === 'in_use' ? 'runtime_in_use' : 'runtime_use_uncertain'
-            })
+            }, this.canCarryRetired(inventory, inventoryBytes.toString('utf8'), currentInventory, installed) ? active.active : undefined)
           }
           if (reason === null) {
             for (const file of existingFiles.filter(file => file !== inventoryFile)) rmSync(file)
@@ -1211,6 +1300,21 @@ export class Installation {
           }
         } catch { reason ??= 'cleanup_incomplete_or_unverified' }
         if (reason !== null) retained.push({ build, reason, bytes })
+      }
+      // Missing versions have no directory entry to enumerate. Reconcile
+      // their pins only after observing absence across a boot boundary.
+      const absent = this.missingRetentionDirectories()
+      const missing = absent.size ? new Set(inspect().sessions.flatMap(session => session.builds).filter(build => absent.has(build))) : []
+      for (const build of missing) {
+        let reason: string | null = 'missing_runtime_unverified'
+        try {
+          if (![active.active, active.previous, installed.launcherBuild].includes(build) && !setupBuilds.has(build) &&
+              this.missingBuildCompatible(build, retention, currentInventory, installed)) {
+            reason = retention.cleanupReason(build, inspect, () => present(this.versionDirectory(build)) ? 'runtime_reappeared' : null,
+              active.active, true)
+          }
+        } catch { /* Missing evidence leaves the session and its pin intact. */ }
+        if (reason !== null) retained.push({ build, reason, bytes: 0 })
       }
       return { removed, retained }
     })
