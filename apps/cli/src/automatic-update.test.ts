@@ -1,5 +1,5 @@
 import { createHash,generateKeyPairSync,randomUUID,sign } from 'node:crypto'
-import { mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync } from 'node:fs'
+import { mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync,writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { gzipSync } from 'node:zlib'
@@ -144,6 +144,67 @@ const install = (f: Fixture) => f.installation.inspect()
 
 
 describe('automatic updates', () => {
+  it('migrates a null retirement and releases only a verified idle build reference across reboots', async () => {
+    const f = fixture()
+    for (const [generation, version] of ['1.0.0', '1.1.0', '1.2.0'].entries()) {
+      await f.publish(version)
+      f.point('stable', version)
+      await f.installation.installRelease({ channel: 'stable', source: 'manual', expectedGeneration: generation })
+    }
+    const { RuntimeRetention } = await import('./runtime-retention.js')
+    const builds = readdirSync(path.join(f.options.root, 'versions'))
+    const active = f.installation.inspect().active!
+    const retired = builds.find(build => build !== active.active && build !== active.previous)!
+    const id = JSON.parse(readFileSync(path.join(f.options.root, 'install.json'), 'utf8')).id
+    const reference = { installation_id: id, build: retired }
+    const current = { ...reference, build: active.active }
+    const marker = path.join(f.options.root, 'runtime-retention', retired, 'retired.json')
+    const writeMarker = (boot: unknown) => writeFileSync(marker, JSON.stringify({ schema: 1, installation_id: id, boot }))
+
+    let boot: string | null = null
+    let use: 'clear' | 'in_use' | 'uncertain' = 'clear'
+    const cleanup = new Installation({ ...f.options, bootIdentity: () => boot, fileUse: () => ({ status: use, processes: [] }) })
+    const reason = () => cleanup.cleanup(active.generation).retained.find(item => item.build === retired)?.reason
+    const session = 'idle-owner', file = sessionStatePath(session, f.env)
+    const pinned = { harness: 'codex' as const, runtime_builds: [reference, current], activation_cwd: '/example' }
+    writeSessionState(session, f.env, pinned)
+    new RuntimeRetention(f.options.root, id, f.options.access, () => null).retain(retired, file)
+    writeMarker(null)
+    expect(reason()).toBe('boot_identity_unknown')
+    expect(JSON.parse(readFileSync(marker, 'utf8')).boot).toBeNull()
+    boot = randomUUID()
+    writeMarker('invalid')
+    expect(reason()).toBe('retirement_unknown')
+    writeMarker(null)
+    writeSessionState(session, f.env, { ...pinned, pending: [{ request_id: 'req_wait', question: 'Continue?', asked_at: NOW }] })
+    expect(reason()).toBe('durable_owner')
+    writeSessionState(session, f.env, pinned)
+    const journal = file.slice(0, -5) + '.deliveries'
+    writeFileSync(journal, '{')
+    expect(reason()).toBe('owner_state_uncertain')
+    writeFileSync(journal, JSON.stringify({ session_id: session, entries: [{ attempt_id: 'attempt', stage: 'writing',
+      subject: { type: 'answer', request_id: 'req_wait' }, writer: { pid: 1, start: 'writer' } }] }))
+    expect(reason()).toBe('durable_owner')
+    rmSync(journal)
+    use = 'in_use'
+    expect(reason()).toBe('runtime_in_use')
+    expect(readSessionState(session, f.env)).toEqual(pinned)
+    boot = randomUUID()
+    use = 'uncertain'
+    expect(reason()).toBe('runtime_use_uncertain')
+    use = 'clear'
+    expect(reason()).toBe('retired_this_boot')
+    expect(JSON.parse(readFileSync(marker, 'utf8')).boot).toBe(boot)
+    expect(readSessionState(session, f.env)).toEqual({ ...pinned, runtime_builds: [current] })
+    expect(reason()).toBe('retired_this_boot')
+    boot = randomUUID()
+    use = 'in_use'
+    expect(reason()).toBe('runtime_in_use')
+    use = 'clear'
+    expect(cleanup.cleanup(active.generation).removed).toEqual([retired])
+    expect(cleanup.rollback(active.generation).active.active).toBe(active.previous)
+  })
+
   it('activates with a Grok terminal start marker and other non-session files in the sessions directory', async () => {
     const f = fixture()
     await f.publish('1.0.0'); f.point('stable', '1.0.0')

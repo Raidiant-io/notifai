@@ -87,6 +87,17 @@ static int hook_source(void) {
     return SetEnvironmentVariableW(L"NOTIFAI_HOOK_SOURCE_PID", value) != 0;
 }
 
+/* Windows increments this OS-owned boot counter on successful boot. Read
+ * only the documented DWORD. An unavailable counter leaves retention closed. */
+static int print_windows_boot_identity(void) {
+    DWORD boot = 0, size = sizeof(boot);
+    LSTATUS result = RegGetValueW(HKEY_LOCAL_MACHINE,
+        L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management\\PrefetchParameters",
+        L"BootId", RRF_RT_REG_DWORD, NULL, &boot, &size);
+    if (result != ERROR_SUCCESS || size != sizeof(boot)) return 1;
+    return printf("windows:%08lx\n", boot) < 0 ? 1 : 0;
+}
+
 static int account_home(void) {
     HANDLE token;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return 1;
@@ -223,6 +234,7 @@ static int uninstall_pending(const wchar_t *executable) {
 
 int wmain(int argc, wchar_t **argv) {
     if (argc >= 2 && !wcscmp(argv[1], L"--internal-npm-manager")) return npm_manager(argc, argv);
+    if (argc == 2 && !wcscmp(argv[1], L"--internal-boot-identity")) return print_windows_boot_identity();
     if (argc == 2 && !wcscmp(argv[1], L"--internal-account-home")) return account_home();
     if (argc == 2 && !wcscmp(argv[1], L"--internal-user-path-read"))
         return user_path_command(0) ? 0 : failure("cannot inspect User PATH");

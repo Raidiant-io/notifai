@@ -52,6 +52,12 @@ function resumeIntegration(deps: CommandDeps, executable: string, from: string):
   return { ok: false, integration_complete: false, pending_actions: ['Integration returned no valid report; run notifai update --resume --json.'] }
 }
 
+/** Windows updates run in the foreground. Give manual upgrades the same
+ * post-activation housekeeping as the Hub without making it an update gate. */
+function cleanupAfterUpgrade(installation: Installation, generation: number): void {
+  try { installation.cleanup(generation) } catch { /* Another activation can supersede this generation. */ }
+}
+
 /** One runtime owner regardless of which bootstrap installed it. */
 export async function nativeUpdateCommand(deps: CommandDeps, flags: NativeUpdateFlags, seams: NativeUpdateSeams = {}): Promise<number> {
   const emit = (report: Record<string, unknown>, message: string) => {
@@ -123,6 +129,7 @@ export async function nativeUpdateCommand(deps: CommandDeps, flags: NativeUpdate
     try { integration = seams.resume ? seams.resume(active.launcher, previous.version) : resumeIntegration(deps, active.launcher, previous.version) }
     catch { integration = { ok: false, integration_complete: false, pending_actions: ['Resume integration with notifai update --resume --json.'] } }
     const complete = integration['ok'] === true && integration['files_complete'] === true && integration['migration_complete'] === true
+    if (activation.changed && !flags.rollback) cleanupAfterUpgrade(installation, activation.active.generation)
     const ok = complete && !activation.launcher_update_pending
     emit({ ok, operation: flags.rollback ? 'rollback' : 'update', version: active.version,
       channel: installation.inspect().channel, ...activation, integration_complete: complete, integration,
@@ -234,6 +241,7 @@ export async function nativeInstallCommand(deps: CommandDeps, flags: NativeInsta
       source: source as InstallSource, ...(flags.channel === undefined ? {} : { channel: flags.channel }),
       ...(flags.upgrade ? { upgrade: true } : {}),
       ...(flags.version === undefined ? {} : { version: flags.version }) })
+    if (flags.upgrade && result.changed) cleanupAfterUpgrade(installation, result.active.generation)
     const active = installation.activeRelease(result.active.generation)
     const command = path.join(path.dirname(path.dirname(path.dirname(active.launcher))), 'bin', path.basename(active.launcher))
     installed = { runtime_installed: true, setup_complete: false, ...result, channel: installation.inspect().channel,

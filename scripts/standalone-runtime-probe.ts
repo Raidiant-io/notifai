@@ -266,10 +266,11 @@ saveMessageJournal({ delivery_id: deliveryId, message_id: messageId, generation,
     if (process.platform !== 'win32') assert.equal(installation.inspect().active, null)
     else { assert.ok(result.recovery_command); process.stdout.write(JSON.stringify(result)) }
   } else if (operation === 'cleanup') {
-    // Inject only boot identities. File publication, ownership checks, signed
-    // inventory verification and deletion use the real native OS adapters.
-    let boot = '11111111-1111-4111-8111-111111111111'
-    const cleanup = new Installation({ ...options, root: path.join(root, 'cleanup-managed'), bootIdentity: () => boot })
+    const { osBootIdentity } = await import('../apps/cli/src/runtime-retention.js')
+    const initialBoot = osBootIdentity()
+    assert.ok(initialBoot, 'the OS must supply a boot identity')
+    const cleanupRoot = path.join(root, 'cleanup-managed')
+    const cleanup = new Installation({ ...options, root: cleanupRoot })
     const builds: string[] = []
     for (let i = 0; i < 3; i++) {
       const build = cleanup.stage({ directory: fixture.directories[i], signedInventory: fixture.inventories[i] })
@@ -277,8 +278,25 @@ saveMessageJournal({ delivery_id: deliveryId, message_id: messageId, generation,
       cleanup.activate({ build, expectedGeneration: i, source: 'manual', channel: 'stable' })
     }
     assert.deepEqual(cleanup.cleanup(3).removed, [])
-    boot = '22222222-2222-4222-8222-222222222222'
-    assert.deepEqual(cleanup.cleanup(3).removed, [builds[0]])
+    const marker = path.join(cleanupRoot, 'runtime-retention', builds[0]!, 'retired.json')
+    assert.equal(JSON.parse(readFileSync(marker, 'utf8')).boot, initialBoot)
+    const nextBoot = process.platform === 'win32' ? (initialBoot === 'windows:00000001' ? 'windows:00000002' : 'windows:00000001')
+      : '22222222-2222-4222-8222-222222222222'
+    const rebooted = new Installation({ ...options, root: cleanupRoot, bootIdentity: () => nextBoot })
+    const ownerRoot = path.join(root, 'cleanup-owner')
+    mkdirSync(ownerRoot)
+    const retiredRuntime = path.join(cleanupRoot, 'versions', builds[0]!, `notifai-runtime${extension}`)
+    const holder = spawn(retiredRuntime, ['heartbeat', ownerRoot], { stdio: 'ignore' })
+    const exited = new Promise<void>((resolve, reject) => {
+      holder.once('exit', () => resolve())
+      holder.once('error', reject)
+    })
+    try {
+      for (let i = 0; i < 100 && !existsSync(path.join(ownerRoot, 'owner.json')); i++) await new Promise(resolve => setTimeout(resolve, 50))
+      assert.ok(existsSync(path.join(ownerRoot, 'owner.json')), 'retired process started')
+      assert.equal(rebooted.cleanup(3).retained.find(item => item.build === builds[0])?.reason, 'runtime_in_use')
+    } finally { holder.kill(); await exited }
+    assert.deepEqual(rebooted.cleanup(3).removed, [builds[0]])
     assert.equal(cleanup.activeRelease().build, builds[2])
     assert.equal(cleanup.rollback(3).active.active, builds[1])
   } else throw new Error('Unknown installation operation')

@@ -1,5 +1,5 @@
 {
-  "current": "ed4c33704ced916a497e76c8489de229f67a42d79e3968a05b3e64c13284b810",
+  "current": "b47ea39ef46e958aac77df9b523d24b025eba5bf250e5ab734f8d1e80ab2e1fb",
   "releases": [
     {
       "digest": "3e47b01bc6bbfb43e910c660b9964fab6459d75148c3c02dcbcd0be64cfb2963",
@@ -484,6 +484,10 @@
     {
       "digest": "ed4c33704ced916a497e76c8489de229f67a42d79e3968a05b3e64c13284b810",
       "note": "After Orca releases an idle Claude Code or Codex chat in an Orca bot, a Session Note or answer now wakes that same chat too. Orca refuses a bot's mail to its own chat, so the wake goes in as a chat message. The agent receives the input and acknowledges it as usual."
+    },
+    {
+      "digest": "b47ea39ef46e958aac77df9b523d24b025eba5bf250e5ab734f8d1e80ab2e1fb",
+      "note": "CLI upgrades can reclaim retired macOS and Windows builds after a reboot. Pending questions, answer deliveries and running builds keep their runtime."
     }
   ]
 }

@@ -1132,6 +1132,9 @@ export class Installation {
         throw new Error('Installation changed or needs recovery before cleanup')
       }
       const retention = new RuntimeRetention(this.root, installed.id, this.access, this.options.bootIdentity)
+      let owners: RuntimeOwnerInspection | undefined
+      const inspect = () => owners ??= retention.inspectOwners(this.options.sessionsDirectory ?? this.file('sessions'), 'cleanup')
+      let observer: string | undefined
       const removed: string[] = [], retained: Array<{ build: string; reason: string; bytes: number }> = []
       const setupBuilds = new Set(this.pendingIntegrationOperations().map(item => item.build))
       this.owned(this.file('versions'), true)
@@ -1139,13 +1142,16 @@ export class Installation {
         if (!buildId(build)) continue // Staging and unrelated entries are never cleanup authority.
         let bytes = 0
         const protectedBuild = [active.active, active.previous, installed.launcherBuild].includes(build)
-        let reason = setupBuilds.has(build) ? 'pending_host_plugin_operation' : protectedBuild ? 'active_previous_or_launcher' : retention.reason(build)
+        let reason = setupBuilds.has(build) ? 'pending_host_plugin_operation' : protectedBuild ? 'active_previous_or_launcher' : null
         try {
           const directory = this.versionDirectory(build)
           this.owned(directory, true)
           const inventoryFile = path.join(directory, 'inventory.json')
           if (!present(inventoryFile) && readdirSync(directory).length === 0 && reason === null) {
-            rmdirSync(directory); removed.push(build); continue
+            // Complete an interrupted last rmdir. Missing executable evidence
+            // cannot release a pin, even when only an empty directory remains.
+            reason = retention.reason(build)
+            if (reason === null) { rmdirSync(directory); removed.push(build); continue }
           }
           this.owned(inventoryFile, false)
           if (lstatSync(inventoryFile).size > 256 * 1024) throw new Error('Invalid cleanup inventory')
@@ -1184,6 +1190,18 @@ export class Installation {
             }
           }
           visit('')
+          if (reason === null) {
+            const images = [`notifai${this.extension}`, `notifai-runtime${this.extension}`].map(name => path.join(directory, name))
+            reason = retention.cleanupReason(build, inspect, releasingPin => {
+              const remaining = images.filter(file => existingFiles.includes(file))
+              if (releasingPin && remaining.length !== images.length) return 'runtime_use_uncertain'
+              if (remaining.length === 0) return null // Finish already-authorized partial removal after its boot fence.
+              observer ??= this.activeRelease(expectedGeneration).launcher
+              const use = this.options.fileUse ? this.options.fileUse(observer, remaining)
+                : inspectNativeFileUse(observer, remaining, { excludeForeground: false })
+              return use.status === 'clear' ? null : use.status === 'in_use' ? 'runtime_in_use' : 'runtime_use_uncertain'
+            })
+          }
           if (reason === null) {
             for (const file of existingFiles.filter(file => file !== inventoryFile)) rmSync(file)
             for (const directory of existingDirectories.slice(1).reverse()) rmdirSync(directory)

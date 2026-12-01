@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "behavior_digest": "sha256:3d5bdf7ae6ee9159dca27e9bc1e2e6c959537685f2fb584e27ccadd1c8c455ed",
-  "outcome": "guidance-updated",
+  "behavior_digest": "sha256:3b00f0ea0f355977df155d8725ec333d183000e2b5646262d2e03476a58b3ec4",
+  "outcome": "reviewed-no-impact",
   "surfaces_reviewed": [
     "lifecycle-hooks",
     "notifai-skill",
@@ -9,5 +9,5 @@
     "cli-readiness",
     "domain-terms"
   ],
-  "reason": "The Orca harness guide and the release-authored guidance note say that a released Orca bot chat now wakes through a chat message, because Orca refuses a bot's mail to its own chat. The wake text, receipt and acknowledgement instructions, hook setup, readiness checks and Agent Session terms are unchanged."
+  "reason": "Runtime housekeeping protects running executables and pending session work across updates. The existing update, cleanup and rollback commands retain their interfaces. The release note describes reclamation after a reboot. Agents follow the existing lifecycle, setup, readiness and question-routing instructions."
 }

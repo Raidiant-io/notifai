@@ -136,8 +136,12 @@ instead.
 
 Old builds stay on disk while anything might still use them.
 `notifai update --cleanup --json` removes retired builds it can prove are
-unused, and reports why it keeps the rest. Only Linux exposes a boot identity
-for that proof, so macOS and Windows keep old builds.
+unused, and reports why it keeps the rest. On macOS, Windows and Linux, a
+retired build stays through the boot in which it was last used. Cleanup
+releases idle session references once it can verify that the executable is
+unused and the session has no pending work. For a released reference or an
+older installation without a recorded retirement boot, cleanup records the
+current boot and can remove the build on a subsequent boot.
 
 `notifai uninstall` removes the runtime and Notifai's own wiring after its
 safety checks, and keeps your data.

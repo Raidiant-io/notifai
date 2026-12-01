@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import path from 'node:path'
@@ -83,13 +84,28 @@ function knownStamp(value: unknown): boolean {
   return Number.isFinite(stamp['wall']) && typeof stamp['mono'] === 'string' && /^\d{1,30}$/.test(stamp['mono'])
 }
 
-/** Linux documents this per-kernel-boot UUID. Other platforms retain builds
- * until an equally supported identity is available; clocks are not a substitute. */
+const windowsBoot = (value: unknown): value is string => typeof value === 'string' && /^windows:[0-9a-f]{8}$/.test(value)
+const bootId = (value: unknown): value is string => uuid(value) || windowsBoot(value)
+const sameBootFormat = (value: unknown, boot: string) => windowsBoot(boot) ? windowsBoot(value) : uuid(value)
+let observedBoot: string | null = null
+
+/** All three sources are OS boot identifiers. Cache successful observations
+ * for this process's lifetime. Clock changes never grant deletion authority. */
 export function osBootIdentity(): string | null {
-  if (process.platform !== 'linux') return null
+  if (observedBoot !== null) return observedBoot
   try {
-    const value = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim()
-    return uuid(value) ? value : null
+    let value: string
+    if (process.platform === 'linux') value = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim()
+    else if (process.platform === 'darwin') {
+      value = execFileSync('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid'], { encoding: 'utf8', timeout: 2_000 }).trim().toLowerCase()
+    } else if (process.platform === 'win32') {
+      value = execFileSync(path.join(path.dirname(process.execPath), 'notifai.exe'), ['--internal-boot-identity'],
+        { encoding: 'utf8', timeout: 2_000, windowsHide: true }).trim()
+      if (windowsBoot(value)) observedBoot = value
+      return observedBoot
+    } else return null
+    if (uuid(value)) observedBoot = value
+    return observedBoot
   } catch { return null }
 }
 
@@ -176,7 +192,7 @@ export class RuntimeRetention {
   }
   private currentBoot(): string | null {
     const value = this.boot()
-    return uuid(value) ? value : null
+    return bootId(value) ? value : null
   }
   /** Caller holds installation.lock. Recovery deliberately retires again in
    * the recovery boot, conservatively retaining a partially committed update. */
@@ -211,12 +227,15 @@ export class RuntimeRetention {
   /** Sidecars have independent persistence; a missing main state file cannot
    * erase an unreported handoff or a cached input. Caller holds state lock. */
   private pendingSidecars(file: string, hasState: boolean): boolean {
+    return withFileLock(`${file.slice(0, -5)}.deliveries.lock`, () => this.pendingSidecarsLocked(file, hasState))
+  }
+  /** Caller holds the session and delivery journal locks, in that order. */
+  private pendingSidecarsLocked(file: string, hasState: boolean): boolean {
     const stem = file.slice(0, -5), journalFile = `${stem}.deliveries`
     const reportedMessages = new Set<string>()
     let pending = false
-    withFileLock(`${journalFile}.lock`, () => {
-      const journal = this.read(journalFile, 16 * 1024 * 1024)
-      if (journal === null) return
+    const journal = this.read(journalFile, 16 * 1024 * 1024)
+    if (journal !== null) {
       if (typeof journal['session_id'] !== 'string' ||
           sanitizeSessionId(journal['session_id']) !== path.basename(stem) || !Array.isArray(journal['entries'])) {
         throw new Error('Uncertain delivery journal')
@@ -237,7 +256,7 @@ export class RuntimeRetention {
           if (entry.subject.type === 'session_message') reportedMessages.add(entry.subject.message_id)
         }
       }
-    })
+    }
     const inputs = this.read(`${stem}.inputs.json`, 16 * 1024 * 1024)
     if (inputs !== null) {
       if (typeof inputs['session_id'] !== 'string' || sanitizeSessionId(inputs['session_id']) !== path.basename(stem) ||
@@ -282,7 +301,7 @@ export class RuntimeRetention {
    * Include unindexed siblings: legacy work in a discovered root still counts.
    * This is a work inventory, never process-absence or deletion authority. The
    * uninstall coordinator must close launch admission and recheck before edits. */
-  inspectOwners(currentSessions: string, purpose: 'uninstall' | 'activation' = 'uninstall'): RuntimeOwnerInspection {
+  inspectOwners(currentSessions: string, purpose: 'uninstall' | 'activation' | 'cleanup' = 'uninstall'): RuntimeOwnerInspection {
     const sessions: RuntimeOwnerInspection['sessions'] = []
     const hosts: ProcessIdentity[] = []
     const stateRoots: string[] = []
@@ -368,7 +387,7 @@ export class RuntimeRetention {
             this.checkState(file, false)
             const sessionId = state['session_id']
             if (typeof sessionId !== 'string' || `${sanitizeSessionId(sessionId)}.json` !== name) throw new Error('Uncertain session identity')
-            const references = state['runtime_builds'] ?? []
+            const references = state['runtime_builds'] === undefined ? [] : state['runtime_builds']
             if (!Array.isArray(references) || references.some(item => !item || !uuid(item.installation_id) ||
                 typeof item.build !== 'string' || !/^[a-f0-9]{64}$/.test(item.build))) throw new Error('Uncertain runtime references')
             for (const field of ['pending', 'retiring', 'waiting_answers', 'delivered_answers', 'acknowledgement_due',
@@ -399,6 +418,21 @@ export class RuntimeRetention {
             // answer/acknowledgement debt above remain independent barriers.
             if (state['input_wake'] !== undefined && !(purpose === 'activation' &&
                 abandonedWake(state['input_wake']))) sessionPending = true
+            if (purpose === 'cleanup') {
+              // Foreground handoffs can outlive their entry in the pending queue.
+              for (const field of ['claude_picker', 'claude_picker_presented', 'claude_picker_cancelled',
+                'claude_picker_closed', 'input_waiting']) if (state[field] !== undefined) sessionPending = true
+              for (const field of ['claude_handbacks', 'codex_terminal_observations']) {
+                if (state[field] !== undefined && !(Array.isArray(state[field]) && state[field].length === 0)) sessionPending = true
+              }
+              for (const field of ['orca_chat_sent', 'codex_terminal_conflicts']) {
+                const entries = state[field]
+                if (entries !== undefined && (!Array.isArray(entries) || entries.some(entry => entry?.shown !== true))) sessionPending = true
+              }
+              const blocking = state['orca_blocking']
+              if (blocking !== undefined && (!Array.isArray(blocking) || blocking.some(entry =>
+                !(entry?.ended === true || entry?.presented === true) || entry.ack !== undefined && entry.ack?.shown !== true))) sessionPending = true
+            }
             sessions.push({ file, sessionId, digest: createHash('sha256').update(readFileSync(file)).digest('hex'),
               builds: references.filter(item => item.installation_id === this.installationId).map(item => item.build),
               references, pending: sessionPending })
@@ -409,6 +443,64 @@ export class RuntimeRetention {
       return { status: pending ? 'waiting_for_questions' : 'clear', sessions, hosts, residents, stateRoots, unattributedPending }
     } catch (error) { return { status: 'uncertain', sessions, hosts, residents, stateRoots, unattributedPending, reason: error instanceof Error ? error.message : 'Owner inventory failed' } }
   }
+  /** Cleanup only, under installation.lock and after signed inventory verification.
+   * Older runtimes can enter through a session pin without recording this boot.
+   * Fence their last possible admission BEFORE removing a pin, so a crash or
+   * an already-admitted process cannot make this boot eligible for deletion. */
+  cleanupReason(build: string, inspect: () => RuntimeOwnerInspection, fileUse: (releasingPin: boolean) => string | null): string | null {
+    try {
+      const boot = this.currentBoot()
+      if (boot === null) return 'boot_identity_unknown'
+      const file = this.file(build, 'retired.json')
+      const retired = this.read(file)
+      if (!this.ownedRecord(retired) || !(retired['boot'] === null || sameBootFormat(retired['boot'], boot))) return 'retirement_unknown'
+      const resumed = this.read(this.file(build, 'resumed.json'))
+      if (resumed !== null && (!this.ownedRecord(resumed) || !sameBootFormat(resumed['boot'], boot))) return 'owner_state_uncertain'
+      const owners = inspect()
+      if (owners.status === 'uncertain' || owners.unattributedPending ||
+          owners.sessions.some(session => session.pending && session.references.length === 0) ||
+          owners.hosts.some(host => processIdentityLiveness(host) !== 'gone')) return 'owner_state_uncertain'
+      for (const resident of owners.residents) {
+        if (resident.runtime?.installation_id === this.installationId && resident.runtime.build !== build) continue
+        if (processIdentityLiveness(resident.identity) !== 'gone') return 'resident_owner'
+      }
+      const pinned = owners.sessions.filter(session => session.builds.includes(build))
+      if (pinned.some(session => session.pending)) return 'durable_owner'
+      let fenced = retired['boot'] === boot
+      const fence = () => {
+        if (!fenced) { this.save(file, { boot }); fenced = true }
+      }
+      if (retired['boot'] === null) fence()
+      for (const session of pinned) {
+        const keep = withFileLock(`${session.file}.lock`, () => {
+          const key = createHash('sha256').update(session.file).digest('hex')
+          const index = this.read(this.file(build, `owners/${key}.json`))
+          if (!this.ownedRecord(index) || index['session_file'] !== session.file) return 'owner_state_uncertain'
+          const state = this.read(session.file, 16 * 1024 * 1024)
+          if (state === null || createHash('sha256').update(readFileSync(session.file)).digest('hex') !== session.digest) {
+            return 'owner_state_uncertain'
+          }
+          // A retained launch acquires this same session lock for admission.
+          const use = fileUse(true)
+          if (use !== null) return use
+          return withFileLock(`${session.file.slice(0, -5)}.deliveries.lock`, () => {
+            if (this.pendingSidecarsLocked(session.file, true)) return 'durable_owner'
+            fence()
+            const remaining = session.references.filter(reference => reference.installation_id !== this.installationId || reference.build !== build)
+            const next = JSON.stringify({ ...state, runtime_builds: remaining }) + '\n'
+            atomicWriteFileSync(session.file, next, { expectedContentsSha256: session.digest, requireCurrentUserOwner: true,
+              prepareTemporary: temporary => this.access.beforePublish(temporary) })
+            session.digest = createHash('sha256').update(next).digest('hex')
+            session.references = remaining
+            session.builds = session.builds.filter(value => value !== build)
+            return null
+          })
+        }, { waitMs: 5_000, strictRelease: true })
+        if (keep !== null) return keep
+      }
+      return this.reason(build) ?? fileUse(false)
+    } catch { return 'owner_state_uncertain' }
+  }
   /** A reason means retain. Malformed, unreadable or missing evidence cannot
    * turn into deletion authority. Called under installation.lock only. */
   reason(build: string): string | null {
@@ -416,10 +508,10 @@ export class RuntimeRetention {
       const boot = this.currentBoot()
       if (boot === null) return 'boot_identity_unknown'
       const retired = this.read(this.file(build, 'retired.json'))
-      if (!this.ownedRecord(retired) || !uuid(retired['boot'])) return 'retirement_unknown'
+      if (!this.ownedRecord(retired) || !sameBootFormat(retired['boot'], boot)) return 'retirement_unknown'
       if (retired['boot'] === boot) return 'retired_this_boot'
       const resumed = this.read(this.file(build, 'resumed.json'))
-      if (resumed !== null && (!this.ownedRecord(resumed) || !uuid(resumed['boot']))) return 'owner_state_uncertain'
+      if (resumed !== null && (!this.ownedRecord(resumed) || !sameBootFormat(resumed['boot'], boot))) return 'owner_state_uncertain'
       if (resumed?.['boot'] === boot) return 'resumed_this_boot'
       const owners = this.file(build, 'owners')
       if (!present(owners)) return null
@@ -446,7 +538,9 @@ export class RuntimeRetention {
       }
       // An owner could have resumed and settled while earlier records were
       // inspected. Its marker is written under its lock before losing the pin.
-      if (this.read(this.file(build, 'resumed.json'))?.['boot'] === boot) return 'resumed_this_boot'
+      const latest = this.read(this.file(build, 'resumed.json'))
+      if (latest !== null && (!this.ownedRecord(latest) || !sameBootFormat(latest['boot'], boot))) return 'owner_state_uncertain'
+      if (latest?.['boot'] === boot) return 'resumed_this_boot'
       return null
     } catch { return 'owner_state_uncertain' }
   }
