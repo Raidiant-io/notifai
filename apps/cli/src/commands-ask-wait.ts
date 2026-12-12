@@ -39,6 +39,7 @@ import { activeOpenclawGeneration, recordOpenclawForegroundReply } from './openc
 import { selectedForClaimedDelivery } from './hook-question-retirement.js'
 import { beginSendAttempt, semanticMediaIds, sendDraftFingerprint, settleSendAttempt } from './send-attempts.js'
 import { ANSWER_RESUMPTION_CONTEXT, quoted } from './injection-render.js'
+import { mediaSources } from './send.js'
 import { buildAskDraft, reportAskFailure, type AskFlags, type BuiltQuestions } from './commands-ask.js'
 
 /** The receipt a script's answer gets: no agent will write one. */
@@ -224,7 +225,7 @@ export async function heldAskWait(deps: CommandDeps, input: HeldWaitInput): Prom
   }
   // Every limit fails before an upload starts; the real ids replace the
   // placeholders only after this passes.
-  const placeholders = (flags.image ?? []).map((_, index) => `med_pending_${index + 1}`)
+  const placeholders = mediaSources(flags).map((_, index) => `med_pending_${index + 1}`)
   const preflight = buildAskDraft(config, built, flags, source.invocation, placeholders, waitSeconds, deps.env)
   if (!preflight.ok) {
     return reportAskFailure(deps, flags, { code: preflight.code ?? 'invalid_draft', check_id: 'draft', exit_code: EXIT.usage, message: preflight.error, remedy: preflight.remedy ?? 'fix the reported field and retry' })
@@ -232,7 +233,7 @@ export async function heldAskWait(deps: CommandDeps, input: HeldWaitInput): Prom
   const credential = deps.store.load()!
   let semanticImages: string[]
   try {
-    semanticImages = semanticMediaIds(flags.image ?? [], deps.cwd)
+    semanticImages = semanticMediaIds(flags.image ?? [], deps.cwd, flags.video)
   } catch (err) {
     return reportAskFailure(deps, flags, { code: 'invalid_input', check_id: 'media', exit_code: EXIT.usage,
       message: `Could not fingerprint an image: ${String(err)}`, remedy: 'fix the reported image and retry' })
@@ -248,12 +249,13 @@ export async function heldAskWait(deps: CommandDeps, input: HeldWaitInput): Prom
     return reportAskFailure(deps, flags, { code: attempt.code, check_id: 'send_attempt', exit_code: EXIT.usage, message: attempt.message, remedy: 'retry the same ask' })
   }
   const mediaIds: string[] = []
-  for (const image of flags.image ?? []) {
-    if (image.startsWith('med_')) {
+  for (const [index, image] of mediaSources(flags).entries()) {
+    const video = index >= (flags.image?.length ?? 0)
+    if (!video && image.startsWith('med_')) {
       mediaIds.push(image)
       continue
     }
-    const uploaded = await uploadImage(deps, authed.client, image, config.media_origins.value)
+    const uploaded = await uploadImage(deps, authed.client, image, config.media_origins.value, video)
     if (!uploaded.ok) {
       settleSendAttempt(deps.env, attempt.attemptId)
       if (uploaded.error !== null) deps.io.err(uploaded.error)

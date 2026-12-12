@@ -27,6 +27,7 @@ import {
   formatReceipt,
   receiptExitCode,
   rejectAccidentalEscapedNewlines,
+  mediaSources,
   validateMediaInputs,
   type SendFlags,
 } from './send.js'
@@ -207,7 +208,7 @@ async function sendOutcome(deps: CommandDeps, flags: SendCommandFlags, advice: S
     deps.io.err(escapedBody)
     return EXIT.usage
   }
-  const mediaInputError = validateMediaInputs(flags.image, flags.imageAlt)
+  const mediaInputError = validateMediaInputs(flags.image, flags.imageAlt, flags.compare, flags.video)
   if (mediaInputError !== null) {
     deps.io.err(mediaInputError)
     return EXIT.usage
@@ -245,7 +246,7 @@ async function sendOutcome(deps: CommandDeps, flags: SendCommandFlags, advice: S
   }
   let semanticImages: string[]
   try {
-    semanticImages = semanticMediaIds(flags.image ?? [], deps.cwd)
+    semanticImages = semanticMediaIds(flags.image ?? [], deps.cwd, flags.video)
   } catch (err) {
     deps.io.err(`Could not fingerprint an image for safe retry: ${String(err)}`)
     return EXIT.usage
@@ -292,12 +293,13 @@ async function sendOutcome(deps: CommandDeps, flags: SendCommandFlags, advice: S
     return EXIT.usage
   }
   const mediaIds: string[] = []
-  for (const image of flags.image ?? []) {
-    if (image.startsWith('med_')) {
+  for (const [index, image] of mediaSources(flags).entries()) {
+    const video = index >= (flags.image?.length ?? 0)
+    if (!video && image.startsWith('med_')) {
       mediaIds.push(image)
       continue
     }
-    const uploaded = await uploadImage(deps, authed.client, image, config.media_origins.value)
+    const uploaded = await uploadImage(deps, authed.client, image, config.media_origins.value, video)
     if (!uploaded.ok) {
       settleSendAttempt(deps.env, attempt.attemptId)
       if (uploaded.error !== null) deps.io.err(uploaded.error)

@@ -13,6 +13,7 @@ import {
 import path from 'node:path'
 import type { NotificationDraftT } from '@raidiant/notifai-protocol'
 import { atomicWriteFileSync } from './atomic-file.js'
+import { readLocalVideo } from './local-input.js'
 import { stateDir } from './config.js'
 import type { MachineCredential } from './credentials.js'
 
@@ -31,14 +32,19 @@ interface SendAttemptRecord {
 export const SEND_ATTEMPT_TTL_MS = 24 * 60 * 60 * 1000
 
 /** Stable pre-upload media identities used only inside the keyed draft digest. */
-export function semanticMediaIds(images: readonly string[], cwd: string): string[] {
+export function semanticMediaIds(images: readonly string[], cwd: string, videos: readonly string[] = []): string[] {
+  const videoIds = videos.map(file => {
+    const read = readLocalVideo(cwd, file)
+    if (!read.ok) throw new Error(read.error)
+    return `med_retry_${createHash('sha256').update('video\0').update(read.bytes).digest('base64url')}`
+  })
   return images.map((image) => {
     if (image.startsWith('med_')) return image
     const digest = createHash('sha256')
     if (/^https?:\/\//i.test(image)) digest.update(`url\0${image}`)
     else digest.update('file\0').update(readFileSync(path.resolve(cwd, image)))
     return `med_retry_${digest.digest('base64url')}`
-  })
+  }).concat(videoIds)
 }
 
 function directory(env: NodeJS.ProcessEnv): string {

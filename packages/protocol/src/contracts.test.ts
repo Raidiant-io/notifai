@@ -1896,7 +1896,7 @@ describe('unified content and Source Context schema', () => {
           constraints: expect.objectContaining({
             max_items: MEDIA_MAX_ITEMS,
             max_bytes_per_item: NOTIFICATION_IMAGE_MAX_BYTES,
-            media_types: ['jpeg', 'png', 'gif'],
+            media_types: ['jpeg', 'png', 'gif', 'mp4'],
             representative: 'first resolvable',
             banner_shows: 'one representative + count',
           }),
@@ -1912,7 +1912,7 @@ describe('unified content and Source Context schema', () => {
           constraints: expect.objectContaining({
             max_items: MEDIA_MAX_ITEMS,
             max_bytes_per_item: NOTIFICATION_IMAGE_MAX_BYTES,
-            media_types: ['jpeg', 'png', 'gif'],
+            media_types: ['jpeg', 'png', 'gif', 'mp4'],
             representative: 'first resolvable',
           }),
         }),

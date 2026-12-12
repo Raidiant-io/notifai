@@ -105,7 +105,8 @@ Pass the Body inline as `--body '…'`, with real line breaks inside the quotes.
 Use `**Heading**` lines instead of line-leading `#` in inline Bodies.
 For files, see [shell details](references/shell-quoting.md);
 write it in the system temp directory, never the repository.
-Images (`--image`, `![alt](media:1)`), grouping, replacement and User-owned
+Images (`--image`, `![alt](media:1)`), before/after pairs (`--compare 1,2`),
+local H.264 MP4 clips (`--video`), grouping, replacement and User-owned
 `--sound`, `--level`, `--device`: [Sending details](references/send-details.md).
 
 Project and Agent Session are inferred; never pass `--session-id`. Outside a

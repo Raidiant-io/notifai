@@ -105,7 +105,7 @@ export const IOS_CAPABILITIES_V1: CapabilityDocument = {
       constraints: {
         max_items: MEDIA_MAX_ITEMS,
         max_bytes_per_item: NOTIFICATION_IMAGE_MAX_BYTES,
-        media_types: ['jpeg', 'png', 'gif'],
+        media_types: ['jpeg', 'png', 'gif', 'mp4'],
         representative: 'first resolvable',
         banner_shows: 'one representative + count',
       },
@@ -227,7 +227,7 @@ function desktopCapabilities(platform: DesktopPlatform): CapabilityDocument {
         constraints: {
           max_items: MEDIA_MAX_ITEMS,
           max_bytes_per_item: NOTIFICATION_IMAGE_MAX_BYTES,
-          media_types: ['jpeg', 'png', 'gif'],
+          media_types: ['jpeg', 'png', 'gif', 'mp4'],
           representative: 'first resolvable',
         },
       },
@@ -330,7 +330,7 @@ export const ANDROID_CAPABILITIES_V1: CapabilityDocument = {
       constraints: {
         max_items: MEDIA_MAX_ITEMS,
         max_bytes_per_item: NOTIFICATION_IMAGE_MAX_BYTES,
-        media_types: ['jpeg', 'png', 'gif'],
+        media_types: ['jpeg', 'png', 'gif', 'mp4'],
         initial_banner: 'summary',
         representative: 'may update later',
         full_collection: 'in app',
@@ -586,6 +586,18 @@ export function validateDraft(
       path: 'source.session_label_previous_source',
       message: 'A prior fallback may accompany only the semantic label that replaced it.',
     })
+  }
+
+  const attachments = typed.presentation.media ?? []
+  for (const [index, item] of attachments.entries()) {
+    if ((item.comparison === 'before' && attachments[index + 1]?.comparison !== 'after') ||
+        (item.comparison === 'after' && attachments[index - 1]?.comparison !== 'before')) {
+      errors.push({
+        code: 'invalid_request',
+        path: `presentation.media.${index}.comparison`,
+        message: 'A comparison needs a before image immediately followed by an after image.',
+      })
+    }
   }
 
   if (typed.presentation.body !== undefined) {

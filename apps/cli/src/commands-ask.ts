@@ -56,6 +56,7 @@ import {
   parseChoices,
   rejectAccidentalEscapedNewlines,
   slugify,
+  mediaSources,
   validateMediaInputs,
   UNTITLED_FORM_TITLE,
   type ChoiceDescriptionInput,
@@ -92,6 +93,8 @@ export interface AskFlags {
   form?: string
   image?: string[]
   imageAlt?: string[]
+  compare?: string[]
+  video?: string[]
   project?: string
   projectless?: boolean
   sessionLabel?: string
@@ -470,6 +473,7 @@ export function buildAskDraft(
       ...(flags.project !== undefined ? { project: flags.project } : {}),
       ...(flags.projectless === true ? { projectless: true } : {}),
       ...(mediaIds.length > 0 ? { image: mediaIds } : {}),
+      ...(flags.compare ? { compare: flags.compare } : {}),
       ...(flags.imageAlt !== undefined ? { imageAlt: flags.imageAlt } : {}),
       reply: true,
       ...(replyWindowSeconds !== undefined ? { replyWindow: replyWindowSeconds } : {}),
@@ -1081,12 +1085,13 @@ async function uploadAskMedia(
       'retry the same ask from the intended signed-in machine', EXIT.auth)
   }
   const mediaIds: string[] = []
-  for (const image of flags.image ?? []) {
-    if (image.startsWith('med_')) {
+  for (const [index, image] of mediaSources(flags).entries()) {
+    const video = index >= (flags.image?.length ?? 0)
+    if (!video && image.startsWith('med_')) {
       mediaIds.push(image)
       continue
     }
-    const uploaded = await uploadImage(deps, authed.client, image, config.media_origins.value)
+    const uploaded = await uploadImage(deps, authed.client, image, config.media_origins.value, video)
     if (!uploaded.ok) {
       if (uploaded.error !== null) deps.io.err(uploaded.error)
       return askFailure(
@@ -1155,7 +1160,7 @@ function askCommandOutcome(
     built.resumes = flags.resumes.trim()
   }
   for (const note of built.notes ?? []) deps.io.err(note)
-  const mediaInputError = validateMediaInputs(flags.image, flags.imageAlt)
+  const mediaInputError = validateMediaInputs(flags.image, flags.imageAlt, flags.compare, flags.video)
   if (mediaInputError !== null) {
     return askFailure(deps, flags, 'invalid_input', 'media', mediaInputError, 'fix the media flags and retry')
   }
@@ -1419,7 +1424,7 @@ function askCommandOutcome(
 
   // Placeholders let every body, source, project, media, and payload limit fail
   // before an upload starts. The real ids replace them only after this passes.
-  const placeholders = (flags.image ?? []).map((_, index) => `med_pending_${index + 1}`)
+  const placeholders = mediaSources(flags).map((_, index) => `med_pending_${index + 1}`)
   const preflight = buildAskDraft(routingConfig, built, flags, source.invocation, placeholders, undefined, deps.env)
   if (!preflight.ok) {
     return askFailure(deps, flags, preflight.code ?? 'invalid_draft', 'draft', preflight.error, preflight.remedy ?? 'fix the reported field and retry')
@@ -1435,7 +1440,7 @@ function askCommandOutcome(
     return reportAlreadyOpen(deps, sessionId, built, open.question_id!, flags.json === true, flags.wait === true,
       rootKey !== undefined || asker !== undefined)
   }
-  if ((flags.image?.length ?? 0) > 0) {
+  if (placeholders.length > 0) {
     return uploadAskMedia(
       deps,
       routingConfig,

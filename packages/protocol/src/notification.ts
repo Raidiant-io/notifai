@@ -27,7 +27,7 @@ export const REPLY_ACTION_ID = 'notifai.reply.text'
 export const REPLY_MAX_LENGTH = 4000
 /** Companion image-attachment ceiling, shared by intake and capabilities. */
 export const NOTIFICATION_IMAGE_MAX_BYTES = 10 * 1024 * 1024
-export const NOTIFICATION_MEDIA_TYPES = ['image/jpeg', 'image/png', 'image/gif'] as const
+export const NOTIFICATION_MEDIA_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'video/mp4'] as const
 export type NotificationMediaType = (typeof NOTIFICATION_MEDIA_TYPES)[number]
 export const NotificationMediaTypeSchema = Type.Union(
   NOTIFICATION_MEDIA_TYPES.map((mediaType) => Type.Literal(mediaType)),
@@ -67,9 +67,13 @@ function plainTextLinePattern(maxLength: number): string {
   )
 }
 
+export const ComparisonRole = Type.Union([Type.Literal('before'), Type.Literal('after')])
+
 export const MediaItem = Type.Object(
   {
     media_id: Type.String({ pattern: '^med_[A-Za-z0-9_-]+$' }),
+    /** Consecutive before and after items form one comparison. */
+    comparison: Type.Optional(ComparisonRole),
     /** Accessibility and fallback text; also the inline-render fallback. */
     alt: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
   },
@@ -91,7 +95,7 @@ export const Presentation = Type.Object(
         pattern: '^(?=[\\s\\S]*\\S)[\\s\\S]+$',
       }),
     ),
-    /** Ordered image attachments. Order is meaning: first is representative. */
+    /** Ordered media attachments. Order is meaning: first is representative. */
     media: Type.Optional(Type.Array(MediaItem, { minItems: 1, maxItems: MEDIA_MAX_ITEMS })),
   },
   { additionalProperties: false },
@@ -586,7 +590,7 @@ export const NotificationDraftView = Type.Object({
   })),
   presentation: Type.Object({
     title: Type.String(), summary: Type.String(), body: Type.Optional(Type.String()),
-    media: Type.Optional(Type.Array(Type.Object({ media_id: Type.String(), alt: Type.Optional(Type.String()) }))),
+    media: Type.Optional(Type.Array(Type.Object({ media_id: Type.String(), comparison: Type.Optional(ComparisonRole), alt: Type.Optional(Type.String()) }))),
   }),
   targets: Type.Union([
     Type.Object({ mode: Type.Literal('all') }),
@@ -637,6 +641,8 @@ function fnv1a64(value: string): string {
 export const NOTIFICATION_CONTRACT_FINGERPRINT =
   'notification-draft/' + fnv1a64(JSON.stringify(NotificationDraft))
 
+export const PRE_COMPARISON_CONTRACT_FINGERPRINT = 'notification-draft/f659b64aa811ca23'
+
 /** Last schema before optional choice previews; valid for every previewless draft. */
 export const PRE_CHOICE_PREVIEW_CONTRACT_FINGERPRINT = 'notification-draft/485faedfc93f7bcf'
 
@@ -647,6 +653,8 @@ export const PRE_CHOICE_PREVIEW_CONTRACT_FINGERPRINT = 'notification-draft/485fa
  */
 export const ACCEPTED_NOTIFICATION_CONTRACT_FINGERPRINTS: readonly string[] = [
   NOTIFICATION_CONTRACT_FINGERPRINT,
+  // Before optional comparison roles.
+  PRE_COMPARISON_CONTRACT_FINGERPRINT,
   PRE_CHOICE_PREVIEW_CONTRACT_FINGERPRINT,
   // Before question titles and details.
   'notification-draft/bc248d61f2da3bcd',

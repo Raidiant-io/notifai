@@ -740,6 +740,10 @@ export function buildProgram(deps: CommandDeps, options: BuildProgramOptions = {
       'upload or attach an image; show it in Body as ![description](media:N), N in --image order (repeatable, maximum 8)',
       (v: string, all: string[] = []) => [...all, v],
     )
+    .option('--compare <before,after>', 'pair consecutive image positions for comparison, e.g. --compare 1,2 (repeatable)',
+      (v: string, all: string[] = []) => [...all, v])
+    .option('--video <path>', 'attach a local H.264 MP4 up to 10 MiB after the images (repeatable, 8 total attachments)',
+      (v: string, all: string[] = []) => [...all, v])
     .option(
       '--image-alt <text>',
       'alt text paired with --image occurrences by position (repeatable)',
@@ -916,6 +920,10 @@ export function buildProgram(deps: CommandDeps, options: BuildProgramOptions = {
       'upload or attach an image; show it in Body as ![description](media:N), N in --image order (repeatable, maximum 8)',
       (v: string, all: string[] = []) => [...all, v],
     )
+    .option('--compare <before,after>', 'pair consecutive image positions for comparison, e.g. --compare 1,2 (repeatable)',
+      (v: string, all: string[] = []) => [...all, v])
+    .option('--video <path>', 'attach a local H.264 MP4 up to 10 MiB after the images (repeatable, 8 total attachments)',
+      (v: string, all: string[] = []) => [...all, v])
     .option(
       '--image-alt <text>',
       'alt text paired with --image occurrences by position (repeatable)',
@@ -944,6 +952,8 @@ export function buildProgram(deps: CommandDeps, options: BuildProgramOptions = {
       guidanceToken?: string
       image?: string[]
       imageAlt?: string[]
+      compare?: string[]
+      video?: string[]
       project?: string
       projectless?: boolean
       sessionLabel?: string
@@ -997,6 +1007,8 @@ export function buildProgram(deps: CommandDeps, options: BuildProgramOptions = {
         ...(body !== undefined ? { body } : {}),
         ...(form !== undefined ? { form } : {}),
         ...(opts.image?.length ? { image: opts.image } : {}),
+        ...(opts.video?.length ? { video: opts.video } : {}),
+        ...(opts.compare?.length ? { compare: opts.compare } : {}),
         ...(opts.imageAlt?.length ? { imageAlt: opts.imageAlt } : {}),
         ...(opts.project !== undefined ? { project: opts.project } : {}),
         ...(opts.projectless === true ? { projectless: true } : {}),

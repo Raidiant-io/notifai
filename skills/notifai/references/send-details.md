@@ -9,6 +9,14 @@ gallery. Reference any or all in Body with Markdown image syntax:
 `- Bob: ![front](media:1) ![side](media:2)`. Bare `media:1`, `[…](media:1)`,
 or a position with no `--image` is an error.
 
+For a before/after, pass `--image before.png --image after.png --compare 1,2`.
+Pair consecutive images by position. Repeat with distinct pairs when needed.
+Use `--video demo.mp4` for a local H.264 MP4 up to 10 MiB. Clips follow images.
+Both `send` and `ask` accept up to eight attachments total. Review every frame
+and the audio for private material before sending. A note about an image can
+include pin comments and colored paths. Read the image position and the
+coordinate legend in the note before interpreting the marks.
+
 `--sound`, `--level`, and `--device` belong to the User: pass one only when the
 User asked for it on this send. `--sound` takes a shipped name or a custom
 name/id from `notifai sounds`.

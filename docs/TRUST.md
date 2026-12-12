@@ -206,7 +206,7 @@ Mechanical enforcement complements the agent rule:
 - authenticated traffic is pinned to the credential's service origin;
 - remote media cannot reach non-public addresses without a User-owned exact
   origin; and
-- a local file sent off the machine (`--image`, `--body-file`, `--form`, or an
+- a local file sent off the machine (`--image`, `--video`, `--body-file`, `--form`, or an
   image an OpenCode `question` form names) is read only as itself, so a
   repository cannot commit a link that carries a key or another private file
   out under an innocent name:
@@ -216,7 +216,7 @@ Mechanical enforcement complements the agent rule:
      target and ownership are checked; no other link passes, even if owned by
      root, and no link passes on Windows.
   2. It is a regular file with one hard link, within its size limit: the media
-     limit for an image, 1 MiB for a Body or form; intentional hard-linked
+     limit for an image or video, 1 MiB for a Body or form; intentional hard-linked
      inputs must be copied to a new file instead.
   3. The opened descriptor's device and inode must match the checked file,
      and every path component is rechecked before reading; changed identities,
@@ -224,6 +224,10 @@ Mechanical enforcement complements the agent rule:
   4. An image's bytes begin with the JPEG, PNG or GIF signature its name says;
      arbitrary bytes after that signature are not checked, because a path or
      link cannot make an existing private file begin with an image signature.
+
+  5. A local `.mp4` video must contain a file type box, media data and an
+     H.264 sample entry in its movie track. This format check cannot tell
+     whether a clip contains private content. Review the clip before sending.
 
   Text piped on stdin (`-`) is the agent's own and is read as given.
 

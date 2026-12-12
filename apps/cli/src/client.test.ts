@@ -55,7 +55,7 @@ it('discovers setup issues and sends an authenticated replacement snapshot over 
 
 it.each([['choice_previews'], [], null])('gates option previews on server feature discovery: %j', async (features) => {
   const submissions: unknown[] = []
-  const expectedFingerprint = features?.includes('choice_previews') ? NOTIFICATION_CONTRACT_FINGERPRINT : 'notification-draft/485faedfc93f7bcf'
+  const expectedFingerprint = features?.includes('choice_previews') ? 'notification-draft/f659b64aa811ca23' : 'notification-draft/485faedfc93f7bcf'
   const fingerprints: unknown[] = []
   let probes = 0
   const baseUrl = await serving(async (request, response) => {
@@ -96,6 +96,22 @@ it.each([['choice_previews'], [], null])('gates option previews on server featur
   ] }] } } })
   expect(JSON.stringify(submissions[0]).includes('\"preview\":')).toBe(features?.includes('choice_previews') ?? false)
   expect(choice.preview).toBe('A  B\nC  D')
+})
+
+it('uses the current contract for comparisons even without choice previews', async () => {
+  let header
+  const baseUrl = await serving((request, response) => {
+    header = request.headers[NOTIFICATION_CONTRACT_HEADER]
+    response.setHeader('content-type', 'application/json')
+    response.end('{}')
+  })
+  const client = createClient(baseUrl, 'Bearer machine', { notificationContractFingerprint: NOTIFICATION_CONTRACT_FINGERPRINT })
+  await client.submit({ idempotency_key: 'pair', draft: {
+    schema_version: 1, presentation: { title: 'Review', summary: 'Updated layout', media: [
+      { media_id: 'med_left', comparison: 'before' }, { media_id: 'med_right', comparison: 'after' },
+    ] }, targets: { mode: 'all' }, delivery: { ttl_seconds: 3600, collapse_key: null },
+  } }, 0)
+  expect(header).toBe(NOTIFICATION_CONTRACT_FINGERPRINT)
 })
 
 describe('a server that never answers', () => {

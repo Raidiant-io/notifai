@@ -9,7 +9,7 @@ import { readSessionState } from './hook-session-state.js'
 import { inferredProjectName } from './project-enablement.js'
 import { readHarnessSessionTitle, recordHarnessTitleEnvironment, type HostTitleSource } from './harness-session-title.js'
 import { type DraftInvocation, type SendFlags } from './send.js'
-import { readLocalImage, type LocalImageType } from './local-input.js'
+import { readLocalImage, readLocalVideo, type LocalImageType } from './local-input.js'
 import { EXIT, log, reportError, type CommandDeps } from './commands-core.js'
 import type { ActiveHarnessSession } from './commands-harness-context.js'
 
@@ -324,10 +324,16 @@ export async function uploadImage(
   client: ApiClient,
   source: string,
   allowOrigins: readonly string[] = [],
+  video = false,
 ): Promise<UploadResult> {
   let bytes: Uint8Array
-  let mediaType: LocalImageType | undefined
-  if (/^https?:\/\//.test(source)) {
+  let mediaType: LocalImageType | 'video/mp4' | undefined
+  if (video) {
+    const local = readLocalVideo(deps.cwd, source)
+    if (!local.ok) return { ok: false, error: local.error, exit: EXIT.usage }
+    bytes = local.bytes
+    mediaType = local.mediaType
+  } else if (/^https?:\/\//.test(source)) {
     try {
       const fetched = await fetchMediaUrl(source, { allowOrigins }, deps.fetchImpl)
       if (!fetched.ok) return { ok: false, error: fetched.reason, exit: EXIT.usage }

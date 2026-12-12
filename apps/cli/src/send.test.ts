@@ -1,5 +1,6 @@
 import { describe,expect,it } from 'vitest'
-import { parseChoices } from './send.js'
+import { loadConfig } from './config.js'
+import { parseChoices, buildDraft, validateMediaInputs } from './send.js'
 import { buildQuestions } from './commands-ask.js'
 import {
 BODY_NOTE_LENGTH,
@@ -10,6 +11,27 @@ hasAccidentalEscapedNewlines,
 rejectAccidentalEscapedNewlines,
 rewriteMediaReferences,
 } from './send.js'
+
+describe('comparison pairs', () => {
+  it('preserves image order and alt text across multiple comparisons and standalone items', () => {
+    const config = loadConfig({ cwd: '/', env: { HOME: '/nonexistent-notifai-home' } })
+    const built = buildDraft(config, {
+      title: 'Review', summary: 'New layout', image: ['med_a', 'med_b', 'med_c', 'med_d', 'med_e'],
+      imageAlt: ['Original'], compare: ['1,2', '4,5'],
+    })
+    expect(built.ok && built.draft.presentation.media).toEqual([
+      { media_id: 'med_a', alt: 'Original', comparison: 'before' }, { media_id: 'med_b', comparison: 'after' },
+      { media_id: 'med_c' }, { media_id: 'med_d', comparison: 'before' }, { media_id: 'med_e', comparison: 'after' },
+    ])
+  })
+
+  it('rejects overlaps, missing positions, reversals and video slots before upload', () => {
+    for (const pairs of [['1,2', '2,3'], ['3,4'], ['2,1'], ['1,3'], ['0,1']]) {
+      expect(validateMediaInputs(['a', 'b', 'c'], [], pairs, ['v.mp4'])).toContain('--compare')
+    }
+    expect(validateMediaInputs(Array(8).fill('a'), [], [], ['v.mp4'])).toContain('8')
+  })
+})
 
 describe('Body image references', () => {
   it.each(['attachment:1', 'file:///tmp/result.png', './result.png', 'https://images.example/result(a(b)).png', 'http://images.example/result.png', 'data:image/png;base64,AA'])('rejects an unresolvable image target %s', (target) => {

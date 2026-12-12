@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "behavior_digest": "sha256:97b3d30cd5c1807c9a57aa187f3c986476824098252d42a80e2fec35c5df468f",
-  "outcome": "reviewed-no-impact",
+  "behavior_digest": "sha256:5cd4f64ee1649873bbe12aaf2d44df432e86b3cb77547d2bb863ea5f3b7bd7b2",
+  "outcome": "guidance-updated",
   "surfaces_reviewed": [
     "lifecycle-hooks",
     "notifai-skill",
@@ -9,5 +9,5 @@
     "cli-readiness",
     "domain-terms"
   ],
-  "reason": "Runtime cleanup preserves released Session Notes, their waiting timers and deferred question retirements. The existing update recovery command, hook events, delivery actions and setup instructions still apply."
+  "reason": "The skill, sending reference and CLI help describe local MP4 uploads and comparison positions. The reference explains image marks in Session Notes. Lifecycle hooks already forward ordered media and note text. Harness setup, readiness and domain terms are unchanged."
 }

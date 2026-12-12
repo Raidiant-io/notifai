@@ -52,6 +52,8 @@ export interface SendFlags {
   data?: string[]
   /** Ready media ids in author-supplied order. Commands resolve paths and URLs first. */
   image?: string[]
+  video?: string[]
+  compare?: string[]
   /** Optional alt text paired with images by position. */
   imageAlt?: string[]
   /**
@@ -133,14 +135,31 @@ export interface DraftInvocation {
   source?: SourceContextT
 }
 
+export function mediaSources(flags: Pick<SendFlags, 'image' | 'video'>): string[] {
+  return [...(flags.image ?? []), ...(flags.video ?? [])]
+}
+
 /** Validate media cardinality and positional alt pairing before any upload starts. */
 export function validateMediaInputs(
   images: readonly string[] | undefined,
   alts: readonly string[] | undefined,
+  comparisons: readonly string[] = [],
+  videos: readonly string[] = [],
 ): string | null {
   const imageCount = images?.length ?? 0
   const imageAlts = alts ?? []
   if (imageCount > MEDIA_MAX_ITEMS) return `Attach at most ${MEDIA_MAX_ITEMS} images.`
+  if (imageCount + videos.length > MEDIA_MAX_ITEMS) return `Attach at most ${MEDIA_MAX_ITEMS} images and videos in total.`
+  const paired = new Set<number>()
+  for (const pair of comparisons) {
+    const [before, after] = pair.split(',').map(Number)
+    if (!/^[1-8],[1-8]$/.test(pair) || !before || !after || after !== before + 1 || after > imageCount ||
+        paired.has(before) || paired.has(after)) {
+      return '--compare needs consecutive, unpaired --image positions, for example --compare 1,2.'
+    }
+    paired.add(before)
+    paired.add(after)
+  }
   if (imageAlts.length > imageCount) {
     return `Received ${imageAlts.length} --image-alt values for ${imageCount} --image values.`
   }
@@ -221,13 +240,20 @@ export function buildDraft(
   const imageAlts = flags.imageAlt ?? []
   const mediaInputError =
     flags.media === undefined
-      ? validateMediaInputs(imageIds, imageAlts)
+      ? validateMediaInputs(imageIds, imageAlts, flags.compare)
       : validateMediaManifest(flags.media)
   if (mediaInputError !== null) return { ok: false, error: mediaInputError }
+  const roles = new Map<number, 'before' | 'after'>()
+  for (const pair of flags.compare ?? []) {
+    const before = Number(pair.split(',')[0])
+    roles.set(before - 1, 'before')
+    roles.set(before, 'after')
+  }
   const media =
     flags.media ??
     imageIds.map((media_id, index) => ({
       media_id,
+      ...(roles.has(index) ? { comparison: roles.get(index)! } : {}),
       ...(imageAlts[index] !== undefined ? { alt: imageAlts[index] } : {}),
     }))
   const body =

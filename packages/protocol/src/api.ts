@@ -4,6 +4,7 @@ import {
   CUSTOM_SOUND_MAX_BYTES,
   KindSoundMap,
   NotificationDraft,
+  ComparisonRole,
   NOTIFICATION_IMAGE_MAX_BYTES,
   NotificationMediaTypeSchema,
   PlatformSchema,
@@ -982,6 +983,7 @@ export interface FinalizeMediaUploadResponse {
 /** Open retained output; submission limits belong to NotificationDraft. */
 export const NotificationContentMediaItem = Type.Object({
   media_id: Type.String(),
+  comparison: Type.Optional(ComparisonRole),
   /** Zero-based collection position; presentation.media order is semantic. */
   position: Type.Number(),
   media_type: NotificationMediaTypeSchema,

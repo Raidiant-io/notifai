@@ -20,7 +20,7 @@
  */
 import { closeSync, constants, fstatSync, lstatSync, openSync, readlinkSync, readSync, type BigIntStats } from 'node:fs'
 import path from 'node:path'
-import { NOTIFICATION_IMAGE_MAX_BYTES } from '@raidiant/notifai-protocol'
+import { isH264Video, NOTIFICATION_IMAGE_MAX_BYTES } from '@raidiant/notifai-protocol'
 
 /** A Body or form file; far above what the service accepts, far below anything costly. */
 export const LOCAL_TEXT_MAX_BYTES = 1024 * 1024
@@ -208,6 +208,15 @@ export function readLocalImage(
     return { ok: false, error: `${name} "${file}" is not the ${label} image its name says.` }
   }
   return { ok: true, path: read.path, bytes, mediaType }
+}
+
+export function readLocalVideo(cwd: string, file: string): { ok: true; bytes: Buffer; mediaType: 'video/mp4' } | Refused {
+  const error = '--video requires a local H.264 MP4 file up to 10 MiB.'
+  if (path.extname(file).toLowerCase() !== '.mp4') return { ok: false, error }
+  const read = readChecked(cwd, file, '--video', NOTIFICATION_IMAGE_MAX_BYTES)
+  if (!read.ok) return read
+  if (!isH264Video(read.bytes)) return { ok: false, error }
+  return { ok: true, bytes: read.bytes, mediaType: 'video/mp4' }
 }
 
 /** A local Body or form file, read under the policy above; stdin (`-`) is the caller's. */
