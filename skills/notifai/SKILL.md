@@ -93,21 +93,18 @@ kind that is true.**
 Follow `titles`, `content` and
 [Writing examples](references/writing-examples.md). Field shapes:
 
-- **Title**: stands alone; the kind and the Project travel as their own
-  fields, never in it.
-- **Summary**: required one-line plain text, at most 240
-  Unicode characters, with no media markup.
-- **Body**: optional standalone Markdown for focused detail. It says everything
-  the Summary says, then the detail; focused views show the Body or the
-  Summary, never both. Omit it when the Summary suffices.
+- **Title** stands alone. Keep kind and Project in their own fields.
+- **Summary** is required. Use one plain line of at most 240 Unicode
+  characters without media markup.
+- **Body** is optional standalone Markdown. It replaces the Summary in
+  focused views, so include its meaning. Omit it when the Summary suffices.
 
-Pass the Body inline as `--body '…'`, with real line breaks inside the quotes.
-Use `**Heading**` lines instead of line-leading `#` in inline Bodies.
-For files, see [shell details](references/shell-quoting.md);
-write it in the system temp directory, never the repository.
-Images (`--image`, `![alt](media:1)`), before/after pairs (`--compare 1,2`),
-local H.264 MP4 clips (`--video`), grouping, replacement and User-owned
-`--sound`, `--level`, `--device`: [Sending details](references/send-details.md).
+Use `--body '…'` with real line breaks and `**Heading**` instead of a leading
+`#`. Write [Body files](references/shell-quoting.md) in the system temp
+directory, never the repository.
+See [Sending details](references/send-details.md) for `--image`,
+`![alt](media:1)`, `--compare 1,2`, local H.264 MP4 `--video`, grouping,
+replacement and User-owned `--sound`, `--level`, `--device`.
 
 Project and Agent Session are inferred; never pass `--session-id`. Outside a
 Project, or on a Projectless request, pass `--projectless`; it stops cwd or

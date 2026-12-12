@@ -1,5 +1,5 @@
 {
-  "current": "198fcd2957ddefd0864abe50593afd112e4f248d38f171236ff87a758695bb1b",
+  "current": "4c8f057484ff75b09fad8d49d7706c860587ba729f9000574a328a3ea5c5e13a",
   "releases": [
     {
       "digest": "3e47b01bc6bbfb43e910c660b9964fab6459d75148c3c02dcbcd0be64cfb2963",
@@ -498,7 +498,7 @@
       "note": "A Session Note stays available after an unwritten delivery attempt, even if runtime cleanup and session pruning run before the next attempt. Updating can carry a cached note with its waiting timer and preserve deferred question retirements."
     },
     {
-      "digest": "198fcd2957ddefd0864abe50593afd112e4f248d38f171236ff87a758695bb1b",
+      "digest": "4c8f057484ff75b09fad8d49d7706c860587ba729f9000574a328a3ea5c5e13a",
       "note": "Send and ask now accept --video for local H.264 MP4 clips up to 10 MiB and --compare 1,2 for two consecutive --image attachments. Check the whole clip and audio for private content. The combined limit is eight attachments. Notes can include image references, pin comments and colored paths with a coordinate legend."
     }
   ]
