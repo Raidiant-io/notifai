@@ -217,6 +217,9 @@ export interface ApiClient {
     messageId: string,
     body: PutSessionMessageAcknowledgementRequestT,
   ): Promise<PutSessionMessageAcknowledgementResponse>
+  noteImages?(sessionId: string, messageId: string): Promise<{
+    images: Array<{ media_id: string; url: string; sha256: string; size_bytes: number }>
+  }>
   sessionMessageAcknowledgement(messageId: string): Promise<GetSessionMessageAcknowledgementResponse>
 }
 
@@ -596,6 +599,8 @@ export function createClient(
         `/api/v1/session-messages/${encodeURIComponent(messageId)}/agent-acknowledgement`,
         body,
       ),
+    noteImages: (sessionId, messageId) =>
+      call('GET', `/api/v1/agent-sessions/${encodeURIComponent(sessionId)}/notes/${encodeURIComponent(messageId)}/images`),
     sessionMessageAcknowledgement: (messageId) =>
       call<GetSessionMessageAcknowledgementResponse>(
         'GET',

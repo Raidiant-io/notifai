@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "behavior_digest": "sha256:16ac921caf519965b28c3b153fb34d2cb333b6ab146ff2a02c298b5b39b30d9a",
+  "behavior_digest": "sha256:09a623417f63fac005053dea87cd6ee6b3bfa13ff0a61201d674358d93c8079e",
   "outcome": "guidance-updated",
   "surfaces_reviewed": [
     "lifecycle-hooks",
@@ -9,5 +9,5 @@
     "cli-readiness",
     "domain-terms"
   ],
-  "reason": "The skill, sending reference and CLI help describe local MP4 uploads and comparison positions. The reference explains image marks in Session Notes. Lifecycle hooks already forward ordered media and note text. Harness setup, readiness and domain terms are unchanged."
+  "reason": "The Session Note handoff teaches the receiving agent to acknowledge before fetching attached photos. The skill reference explains private handling and matching media IDs. The new command uses existing session discovery and authentication. Harness setup, CLI readiness and domain terms are unchanged."
 }

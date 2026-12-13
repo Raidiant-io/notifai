@@ -213,7 +213,7 @@ export type AttendanceMessage = {
   /** Account-preference snapshot taken when the message was accepted. */
   agent_acknowledgement_text_required: boolean
 } & (
-  | { kind: 'note'; body: string }
+  | { kind: 'note'; body: string; image_count?: number }
   | {
       kind: 'answer_edit'
       request_id: string
@@ -522,6 +522,9 @@ export const SESSION_NOTE_MAX_LENGTH = 4000
  */
 export const CreateSessionNoteRequest = Type.Object(
   {
+    image_ids: Type.Optional(Type.Array(Type.String({ pattern: '^med_note_[A-Za-z0-9_-]+$', maxLength: 80 }), {
+      minItems: 1, maxItems: 8, uniqueItems: true,
+    })),
     /** Allocated when the Send Delay countdown starts; makes retries idempotent. */
     client_message_id: Type.String({ minLength: 8, maxLength: 64 }),
     device_id: Type.String({ pattern: '^dev_[A-Za-z0-9_-]+$' }),

@@ -1,5 +1,5 @@
 {
-  "current": "4c8f057484ff75b09fad8d49d7706c860587ba729f9000574a328a3ea5c5e13a",
+  "current": "954a5ec5109ecf6e589a591257af4d98c917f80b25000ccf165a262a57b11b41",
   "releases": [
     {
       "digest": "3e47b01bc6bbfb43e910c660b9964fab6459d75148c3c02dcbcd0be64cfb2963",
@@ -500,6 +500,10 @@
     {
       "digest": "4c8f057484ff75b09fad8d49d7706c860587ba729f9000574a328a3ea5c5e13a",
       "note": "Send and ask now accept --video for local H.264 MP4 clips up to 10 MiB and --compare 1,2 for two consecutive --image attachments. Check the whole clip and audio for private content. The combined limit is eight attachments. Notes can include image references, pin comments and colored paths with a coordinate legend."
+    },
+    {
+      "digest": "954a5ec5109ecf6e589a591257af4d98c917f80b25000ccf165a262a57b11b41",
+      "note": "A Session Note can carry photos. After acknowledgement, run the supplied notifai note-images command to inspect them privately in order."
     }
   ]
 }

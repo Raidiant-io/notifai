@@ -1,3 +1,4 @@
+import { noteImagesCommand } from './commands-note-images.js'
 import { readFileSync } from 'node:fs'
 import { Command, Option } from 'commander'
 import { currentProcessIdentity, processIdentityLiveness } from './process-identity.js'
@@ -855,6 +856,13 @@ export function buildProgram(deps: CommandDeps, options: BuildProgramOptions = {
     .command('receive')
     .description('Read pending user input for the current Agent Session')
     .action(async () => { exit(await runners.receive(deps)) })
+
+  program
+    .command('note-images <message_id>')
+    .helpGroup(GROUP.agent)
+    .description('Download the photos attached to a received Session Note into a private temporary directory')
+    .option('--json', 'machine-readable output')
+    .action(async (id: string, opts: { json?: boolean }) => { exit(await noteImagesCommand(deps, id, opts)) })
 
   program
     .command('acknowledge <request_or_message_id>')
