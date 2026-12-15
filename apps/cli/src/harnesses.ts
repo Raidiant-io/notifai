@@ -7,6 +7,7 @@ export const SOURCE_CONTEXT_HARNESSES = [
   'openclaw',
   'hermes',
   'grok',
+  'antigravity',
 ] as const
 
 export type SourceContextHarness = (typeof SOURCE_CONTEXT_HARNESSES)[number]
@@ -27,6 +28,7 @@ export const HOOK_INSTALLABLE_HARNESSES = [
   'openclaw',
   'hermes',
   'grok',
+  'antigravity',
 ] as const
 
 export type HookInstallableHarness = (typeof HOOK_INSTALLABLE_HARNESSES)[number]
@@ -43,6 +45,7 @@ export const HARNESS_LABELS: Record<SourceContextHarness, string> = {
   openclaw: 'OpenClaw',
   hermes: 'Hermes',
   grok: 'Grok',
+  antigravity: 'Antigravity',
 }
 
 export type DeliveryRoute =
@@ -125,6 +128,23 @@ const GROK_CAPABILITY: HarnessCapability = {
     'the Stop hook waits for the answer; an exact shared-leader session receives a claimed interjection, otherwise a native decision block continues the same session within Grok\'s per-turn continuation limit; closing the session ends its questions',
 }
 
+/**
+ * Antigravity runs hooks synchronously and its Stop contract can re-enter the
+ * loop: `{"decision":"continue","reason":...}` injects the reason as a system
+ * message into the same conversation. Proven live on the Antigravity CLI
+ * (`agy` 1.5.30-1.5.31, macOS): a Stop declaring the full answer window was
+ * held past ten minutes and its continuation reached the model; the next Stop
+ * reports `continuationActive`. While the Stop waits, messages typed in the
+ * terminal queue behind it, and Esc kills the hook; the prompt hook
+ * (PreInvocation, first model call of a turn) then hands a later answer in.
+ */
+const ANTIGRAVITY_CAPABILITY: HarnessCapability = {
+  stopContinuation: 'decision-block',
+  deliveryRoutes: ['hook-continuation', 'hold-for-next-turn'],
+  deliveryContract:
+    'the Stop hook holds the turn through the complete answer window and returns the answer as a `continue` decision in this same conversation; messages typed meanwhile queue behind it, and Esc ends the wait, after which the answer arrives with the next prompt',
+}
+
 export const HERMES_CLASSIC_CLI_QUESTION_CAPABILITY: HarnessCapability = {
   stopContinuation: 'plugin-attendant',
   deliveryRoutes: ['session-queue'],
@@ -196,6 +216,7 @@ export const HARNESS_CAPABILITIES: Record<HookInstallableHarness, HarnessCapabil
   openclaw: OPENCLAW_CAPABILITY,
   hermes: HERMES_CLASSIC_CLI_QUESTION_CAPABILITY,
   grok: GROK_CAPABILITY,
+  antigravity: ANTIGRAVITY_CAPABILITY,
 }
 
 /** Question-routing capability for the active harness integration on this host. */

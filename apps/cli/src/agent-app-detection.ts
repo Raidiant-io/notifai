@@ -6,6 +6,7 @@ import { HOOK_INSTALLABLE_HARNESSES, type HookInstallableHarness } from './harne
 const COMMANDS: Record<HookInstallableHarness, readonly string[]> = {
   'claude-code': ['claude'], codex: ['codex'], cursor: ['cursor', 'cursor-agent'],
   opencode: ['opencode'], openclaw: ['openclaw'], hermes: ['hermes'], grok: ['grok'],
+  antigravity: ['agy'],
 }
 
 /** Presence is a runnable file, never a configuration directory or session marker.

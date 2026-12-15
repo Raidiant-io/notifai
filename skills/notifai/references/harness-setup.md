@@ -189,7 +189,7 @@ whose own trust view is authoritative over Notifai's diagnosis.
 Read only the file for the harness you are in: when installing or verifying
 its activation, when you need how its questions, answers and notes arrive or
 how it approves Notifai commands, or after a Notifai update. Claude Code,
-Codex, Cursor and Grok each say how they approve Notifai commands.
+Codex, Cursor, Grok and Antigravity each say how they approve Notifai commands.
 
 - [Claude Code](harness-claude-code.md)
 - [Codex](harness-codex.md)
@@ -198,6 +198,7 @@ Codex, Cursor and Grok each say how they approve Notifai commands.
 - [OpenClaw](harness-openclaw.md)
 - [Hermes](harness-hermes.md)
 - [Grok](harness-grok.md)
+- [Antigravity](harness-antigravity.md)
 
 Output from an older Notifai that contains `native_question`:
 [Native questions](native-questions.md).

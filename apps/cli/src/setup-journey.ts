@@ -180,6 +180,7 @@ const NEXT_STEP: Record<HookInstallableHarness, string> = {
   openclaw: 'open a new session',
   hermes: 'open a new session',
   grok: 'open a new session',
+  antigravity: 'open a new session',
 }
 
 /** The one question an agent asks: which agent apps to connect. */

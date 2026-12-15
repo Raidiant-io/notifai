@@ -21,6 +21,7 @@ import { HOOK_EVENT_COMMAND_RE, HOOK_EVENT_TABLE, GROK_DOCUMENT_ALIASES, HOOK_EV
 import {
   NON_ROUTING_BLOCKING_STOP_TIMEOUT_SECONDS,
   applyPlan,
+  buildAntigravityHookSpec,
   buildCursorHookConfig,
   buildHookConfig,
   cleanupEmptiedCodexLayer,
@@ -78,6 +79,7 @@ import { isOurOpencodePlugin, opencodePluginTarget } from './opencode-plugin.js'
 import { opencodePluginLine, opencodePluginSourceFor, opencodeSupport, opencodeVersionFor } from './opencode-version.js'
 import { hermesPluginDir, installHermesPlugin, preflightHermesPlugin, refreshHermesPlugin, uninstallHermesPlugin } from './hermes-plugin.js'
 import { integrationPublication, type IntegrationPublication } from './native-installation.js'
+import { ANTIGRAVITY_HOOK_NAME, editAntigravityHooks, parseAntigravityHooks } from './antigravity-hooks.js'
 import { packageVersion } from './release.js'
 import { compareReleasePrecedence } from './version.js'
 import { CLI_PACKAGE_NAME, cliPackageSpec } from './cli-contract.js'
@@ -320,6 +322,14 @@ function installDocumentHooks(deps: CommandDeps, flags: HooksInstallFlags, harne
       harness,
       scriptPath,
       installGrokHooks(deps, settingsTarget, { adapterPath, platform: hookPlatform, ...(nodePath === undefined ? {} : { nodePath }) }, flags.narrate),
+    )
+  }
+  if (harness === 'antigravity') {
+    return finishInstall(
+      deps,
+      harness,
+      scriptPath,
+      installAntigravityHooks(deps, settingsTarget, { adapterPath, platform: hookPlatform, ...(nodePath === undefined ? {} : { nodePath }) }, flags.narrate),
     )
   }
 
@@ -606,6 +616,41 @@ function installGrokHooks(
   return EXIT.ok
 }
 
+/**
+ * Antigravity's global `hooks.json` is shared: its top-level keys are hook
+ * names, and other tools keep their own there. Notifai sets only the
+ * `notifai` key, with a minimal edit that leaves every other byte alone.
+ */
+function installAntigravityHooks(
+  deps: CommandDeps,
+  file: string,
+  options: { adapterPath: string; platform: NodeJS.Platform; nodePath?: string },
+  narrate: boolean | undefined,
+): number {
+  const before = installationBytes([file])
+  try {
+    withTargetFileLock(file, () => {
+      const exists = existsSync(file)
+      if (exists) assertOwnedRegularFile(file)
+      const source = exists ? readFileSync(file, 'utf8') : ''
+      const next = editAntigravityHooks(source, buildAntigravityHookSpec({
+        integrationScope: file,
+        adapterPath: options.adapterPath,
+        harness: 'antigravity',
+        platform: options.platform,
+        ...(options.nodePath === undefined ? {} : { nodePath: options.nodePath }),
+      }), file)
+      if (next === source) return
+      atomicWriteFileSync(file, next, { mode: 0o600, preserveMode: true, requireCurrentUserOwner: true })
+    })
+  } catch (err) {
+    deps.io.err(String(err))
+    return EXIT.failed
+  }
+  if (narrate !== false) printHooksInstallClose(deps, 'antigravity', file, before !== installationBytes([file]))
+  return EXIT.ok
+}
+
 function isOurGrokHookFile(source: string): boolean {
   let parsed: unknown
   try { parsed = JSON.parse(source) } catch { return false }
@@ -831,7 +876,22 @@ export function hooksUninstallCommand(deps: CommandDeps, flags: HooksInstallFlag
         parseOpenclawConfig(readFileSync(configFile, 'utf8'), configFile)
       }
     }
-    if (harness === 'grok') {
+    if (harness === 'antigravity') {
+      // The file is shared; only the `notifai` key is ours.
+      const outcome = withTargetFileLock(file, () => {
+        if (!existsSync(file)) return 'absent' as const
+        assertOwnedRegularFile(file)
+        const source = readFileSync(file, 'utf8')
+        if (!Object.hasOwn(parseAntigravityHooks(source, file), ANTIGRAVITY_HOOK_NAME)) return 'none' as const
+        atomicWriteFileSync(file, editAntigravityHooks(source, undefined, file), {
+          mode: 0o600, preserveMode: true, requireCurrentUserOwner: true,
+        })
+        return 'removed' as const
+      })
+      if (outcome === 'removed') deps.io.out(`Removed the Notifai Antigravity hooks from ${file}`)
+      else if (outcome === 'none') deps.io.out(`No Notifai hooks found in ${file}`)
+      else deps.io.out(`Nothing to remove: ${file} does not exist.`)
+    } else if (harness === 'grok') {
       // Only the canonical file is ours. A User-created sibling may refer to
       // Notifai but is not an owned file; native uninstall reports the remaining
       // reference and retains runtime bytes until the User resolves it.

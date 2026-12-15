@@ -66,6 +66,7 @@ for (const key of Object.keys(env)) {
     key === 'GROK_SESSION_ID' ||
     key === 'GROK_HOOK_EVENT' ||
     key === 'GROK_LEADER_SOCKET' ||
+    key.startsWith('ANTIGRAVITY_') ||
     key.startsWith('HERMES_SESSION_') ||
     key.startsWith('OPENCLAW_') ||
     key.startsWith('NOTIFAI_ACTIVE_')

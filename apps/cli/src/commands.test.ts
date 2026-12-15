@@ -1364,8 +1364,8 @@ describe('guided setup', () => {
     await doctorCommand(deps, { json: true })
     const report = JSON.parse(io.outLines.join('\n'))
     expect(report.states).toBeInstanceOf(Array)
-    expect(report.agent_apps.supported_ids).toEqual(['claude-code', 'codex', 'cursor', 'opencode', 'openclaw', 'hermes', 'grok'])
-    expect(report.agent_apps.apps).toHaveLength(7)
+    expect(report.agent_apps.supported_ids).toEqual(['claude-code', 'codex', 'cursor', 'opencode', 'openclaw', 'hermes', 'grok', 'antigravity'])
+    expect(report.agent_apps.apps).toHaveLength(8)
     expect(report.agent_apps.apps.every((app: { detected: boolean; connected: boolean }) => !app.detected && !app.connected)).toBe(true)
   })
 

@@ -183,7 +183,8 @@ export function sessionActivationOutput(
   if (harness === 'cursor') {
     return JSON.stringify({ additional_context: context })
   }
-  if (harness === 'claude-code' || harness === 'codex') {
+  // Antigravity's hook runner re-encodes this as an injected system message.
+  if (harness === 'claude-code' || harness === 'codex' || harness === 'antigravity') {
     return JSON.stringify({
       hookSpecificOutput: {
         hookEventName,
@@ -200,7 +201,7 @@ export function sessionActivationOutput(
  * adapter adds the output to the next model request, but OpenCode 1's
  * `chat.message` discards it.
  */
-export const PROMPT_CONTEXT_REACHES_MODEL: ReadonlySet<HookHarness> = new Set(['claude-code', 'codex'])
+export const PROMPT_CONTEXT_REACHES_MODEL: ReadonlySet<HookHarness> = new Set(['claude-code', 'codex', 'antigravity'])
 
 /**
  * Inject context into the User's new turn where a model can see it, or return

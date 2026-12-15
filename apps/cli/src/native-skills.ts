@@ -78,7 +78,8 @@ export function skillDestination(scope: SkillScope, harness: SourceContextHarnes
   if (scope === 'project') {
     if (harness === 'openclaw' && !isOpenclawWorkspace(cwd, env)) return null
     const relative = { codex: '.agents/skills', cursor: '.agents/skills', opencode: '.agents/skills',
-      'claude-code': '.claude/skills', hermes: '.hermes/skills', grok: '.grok/skills', openclaw: 'skills' }[harness]
+      'claude-code': '.claude/skills', hermes: '.hermes/skills', grok: '.grok/skills', openclaw: 'skills',
+      antigravity: '.agents/skills' }[harness]
     return path.join(cwd, relative, 'notifai')
   }
   const home = accountHome(env)
@@ -94,6 +95,8 @@ export function skillDestination(scope: SkillScope, harness: SourceContextHarnes
     'claude-code': () => configured('CLAUDE_CONFIG_DIR', '.claude'),
     hermes: () => configured('HERMES_HOME', '.hermes'),
     grok: () => configured('GROK_HOME', '.grok'),
+    // Antigravity's global customization root: ~/.gemini/config/skills.
+    antigravity: () => path.join(home, '.gemini', 'config'),
     openclaw: () => {
       const state = openclawStateDir(env)
       return path.isAbsolute(state) ? state : null

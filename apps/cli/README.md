@@ -2,8 +2,8 @@
 
 Your agents can reach you, and you can answer from your phone. The answer goes
 back to the exact Agent Session that asked, in whichever harness it runs:
-Claude Code, Codex, Cursor, OpenCode, OpenClaw, Hermes or Grok. T3 Code and
-Orca work too.
+Claude Code, Codex, Cursor, OpenCode, OpenClaw, Hermes, Grok or the
+Antigravity CLI. T3 Code and Orca work too.
 
 Know which one needs you. Notifications name the Project and Agent Session
 they come from, so several agents at once never blur into one generic bell.

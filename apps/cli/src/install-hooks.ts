@@ -37,6 +37,12 @@ import {
   openclawPluginTarget,
 } from './openclaw-plugin.js'
 import { HOOK_INSTALLABLE_HARNESSES, type HookInstallableHarness } from './harnesses.js'
+import {
+  ANTIGRAVITY_EVENTS,
+  antigravityNotifaiHandlers,
+  parseAntigravityHooks,
+  type AntigravityHookSpec,
+} from './antigravity-hooks.js'
 import { hermesPluginCurrent, hermesPluginDir, isOurHermesPlugin } from './hermes-plugin.js'
 import {
   CLAUDE_PICKER_MATCHER,
@@ -318,6 +324,15 @@ export function stopHandlerIsDetached(harness: HookInstallableHarness | undefine
 }
 
 /**
+ * Whether this harness's Stop handler holds the turn and prints the answer as
+ * its own continuation: Grok and Antigravity have no out-of-band route, so
+ * their blocking handler declares the complete answer window.
+ */
+export function stopHandlerHoldsTurn(harness: HookInstallableHarness | undefined): boolean {
+  return harness === 'grok' || harness === 'antigravity'
+}
+
+/**
  * The turn-end handler, whose shape is the whole per-harness difference.
  *
  * Claude Code takes the answer over its own inbox socket and Codex takes it
@@ -508,6 +523,26 @@ interface CursorSettingsDocument {
 }
 
 /** Cursor's native schema is flat and uses lower-camel lifecycle event names. */
+/**
+ * Notifai's value under the `notifai` key of Antigravity's shared
+ * `hooks.json`: flat handler lists for SessionStart (activation),
+ * PreInvocation (the prompt hook; it acts only on a turn's first model call)
+ * and Stop (held through the complete answer window).
+ */
+export function buildAntigravityHookSpec(options: BuildOptions): AntigravityHookSpec {
+  const commandOptions = commandOptionsFrom(options)
+  const spec: AntigravityHookSpec = Object.create(null)
+  for (const [document, event] of ANTIGRAVITY_EVENTS) {
+    const row = HOOK_EVENT_TABLE.find((candidate) => candidate.notifai === event)!
+    spec[document] = [{
+      type: 'command',
+      command: hookCommand(options.adapterPath, event, 'antigravity', commandOptions),
+      timeout: event === 'stop' ? QUESTION_STOP_TIMEOUT_SECONDS : row.timeoutSeconds,
+    }]
+  }
+  return stampHookDefinition(spec, options.integrationScope ?? '', options.integrationRevision)
+}
+
 export function buildCursorHookConfig(options: BuildOptions): CursorHookConfig {
   const commandOptions = commandOptionsFrom(options)
   const hooks: CursorHookConfig = Object.create(null)
@@ -548,6 +583,10 @@ export function settingsFile(
       return path.join(configHome(env, 'CLAUDE_CONFIG_DIR', '.claude', platform), 'settings.json')
     case 'grok':
       return path.join(configHome(env, 'GROK_HOME', '.grok', platform), 'hooks', 'notifai.json')
+    case 'antigravity':
+      // The global customization root shared by the agy CLI, the IDE and
+      // Antigravity 2.0. Notifai owns only the `notifai` key inside it.
+      return path.join(harnessAccountHome(env, platform), '.gemini', 'config', 'hooks.json')
     case 'codex':
       return inspectCodexLayer(codexMachineLayerPaths(env, platform)).writeTarget
     default:
@@ -578,6 +617,7 @@ export function legacyProjectHookFiles(
     case 'claude-code':
       return [path.join(cwd, '.claude', 'settings.local.json')]
     case 'grok':
+    case 'antigravity':
       return []
     case 'hermes':
       return []
@@ -2093,6 +2133,26 @@ function collectInstallations(
       })
       continue
     }
+    if (harness === 'antigravity') {
+      let located: ReturnType<typeof antigravityNotifaiHandlers>
+      try {
+        located = antigravityNotifaiHandlers(parseAntigravityHooks(readOwnedRegularFile(readTarget), file))
+      } catch {
+        inspectionProblems?.push(`Cannot inspect harness wiring: ${file}`)
+        continue
+      }
+      const handlers: InstalledHandler[] = located.handlers
+        .filter((handler) => isNotifaiCommand(handler.command))
+        .map((handler) => ({ ...handler, groupIndex: 0 }))
+      if (handlers.length > 0) {
+        const problems = [
+          ...harnessMarkerProblems(harness, handlers, adapterHome, commandOptions),
+          ...(located.disabled ? [`the \`notifai\` hook in ${file} is switched off (\`"enabled": false\`); remove that line or rerun \`notifai hooks install --harness antigravity\``] : []),
+        ]
+        found.push({ harness, file, handlers, ...(problems.length > 0 ? { problems } : {}) })
+      }
+      continue
+    }
     if (harness === 'cursor') {
       let document: CursorSettingsDocument
       try {
@@ -2136,7 +2196,7 @@ export function isQuestionLifecycleHandler(handler: InstalledHandler): boolean {
   const role = handlerEvent(handler.command)
   return isQuestionStopHandler(handler) ||
     (handler.event === 'SessionStart' && role === 'session-start') ||
-    (handler.event === 'UserPromptSubmit' && role === 'user-prompt-submit') ||
+    ((handler.event === 'UserPromptSubmit' || handler.event === 'PreInvocation') && role === 'user-prompt-submit') ||
     (handler.event === 'SessionEnd' && role === 'session-end')
 }
 

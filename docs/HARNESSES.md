@@ -14,6 +14,7 @@ What Notifai does in each agent harness. For commands and setup, see
 | OpenClaw | Yes | Yes | Yes | Yes |
 | Hermes | Yes | Yes | Yes | Yes |
 | Grok | Yes | Yes | Partly | Partly |
+| Antigravity CLI | Yes | Yes | No | No |
 
 **Send notes** means you can steer a running agent with a short message from
 your phone. **Shows who's running** means your devices show whether each Agent
@@ -30,7 +31,9 @@ if it went idle in the meantime.
 
 In **Cursor and OpenCode** the agent waits for your answer, then carries on.
 **Grok** does the same unless the session was started with `grok --leader`
-on macOS or Linux; then it keeps working like Claude Code.
+on macOS or Linux; then it keeps working like Claude Code. **Antigravity**
+waits for your answer at the end of the turn, then carries on in the same
+conversation.
 
 Closing an Agent Session ends its questions, so an answer that arrives after
 that reaches nobody, and your devices say so.
@@ -102,6 +105,13 @@ Orca asks you to stop background tasks before clearing a bot chat. Stop the
 Notifai monitor before using `/clear`. Closing the bot tab leaves the
 conversation running in Activity.
 
+**Antigravity.** Verified with the Antigravity CLI (`agy`) on macOS. When the agent
+asks, the conversation waits at the end of its turn and carries on with your
+answer. A message you type meanwhile waits behind it; press Esc to stop
+waiting, and your answer then arrives with your next message. Notes and answer
+edits are not available, and your devices do not show whether its
+conversations are running.
+
 ## What setup installs
 
 `notifai init` (or `notifai hooks install`) wires each harness it finds, once
@@ -116,6 +126,7 @@ per machine:
 | OpenClaw | A generated Gateway plugin |
 | Hermes | A native plugin, installed through `hermes plugins` |
 | Grok | `~/.grok/hooks/notifai.json` |
+| Antigravity | A `notifai` entry in `~/.gemini/config/hooks.json` |
 
 Installing hooks does not turn Notifai on for a Project. That is
 `notifai project enable` and `notifai project disable`. Start a fresh Agent

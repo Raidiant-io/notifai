@@ -42,6 +42,8 @@ it.each(HOOK_INSTALLABLE_HARNESSES)('keeps activation passive across the %s hook
     h.output.length = 0
     const result = await hookRunCommand(h.deps, event, async () => JSON.stringify({
       ...envelope, hook_event_name: native, reason: 'end_turn',
+      // Antigravity's native camelCase payload.
+      ...(harness === 'antigravity' ? { conversationId: SESSION, hookEventName: native, invocationNum: 0, terminationReason: 'NO_TOOL_CALL' } : {}),
     }), harness)
     expect(result).toBe(0)
     if (event === 'stop' || (harness === 'grok' && event !== 'post-tool-use')) {
@@ -53,6 +55,9 @@ it.each(HOOK_INSTALLABLE_HARNESSES)('keeps activation passive across the %s hook
         expect(line).not.toMatch(/^\s*\{/)
       } else if (harness === 'cursor') {
         expect(JSON.parse(line)).toEqual({ additional_context: expect.any(String) })
+      } else if (harness === 'antigravity') {
+        // Antigravity parses output strictly: only an injected system message.
+        expect(JSON.parse(line)).toEqual({ injectSteps: [{ systemMessage: { systemMessage: expect.any(String) } }] })
       } else {
         expect(JSON.parse(line)).toEqual({
           hookSpecificOutput: { hookEventName: native, additionalContext: expect.any(String) },

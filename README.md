@@ -3,7 +3,7 @@
 Your agents can reach you, and you can answer from your phone. The answer goes
 back to the exact Agent Session that asked, in whichever harness it runs:
 Claude Code, Codex (CLI, IDE or the ChatGPT app), Cursor, OpenCode, OpenClaw,
-Hermes or Grok.
+Hermes, Grok or the Antigravity CLI.
 
 <p align="center"><sub>Works with</sub></p>
 <table align="center">

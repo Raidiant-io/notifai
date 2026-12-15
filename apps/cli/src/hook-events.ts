@@ -171,6 +171,8 @@ export function installsClaudePickerHooks(harness: HookInstallableHarness | unde
 /** Lifecycle handlers one installed harness must carry in this CLI build. */
 export function requiredHookEvents(harness: HookInstallableHarness): readonly HookEvent[] {
   if (harness === 'opencode' || harness === 'openclaw' || harness === 'hermes') return []
+  // Antigravity has no SessionEnd; PreInvocation stands in for the prompt hook.
+  if (harness === 'antigravity') return ['session-start', 'user-prompt-submit', 'stop']
   return HOOK_EVENT_TABLE.filter((row) =>
     row.notifai === 'pre-tool-use'
       ? harness === 'grok' || harness === 'codex'

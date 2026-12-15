@@ -46,6 +46,7 @@ export const HARNESS_UPDATE_EFFECTS: Record<SourceContextHarness, string> = {
   openclaw: 'The Gateway plugin invokes the updated adapter and refreshes guidance before model prompts. A changed generated plugin is applied to a running Gateway with `openclaw plugins reload notifai`; restart the Gateway only if that reload was refused or lifecycle activation is missing, once no question waits: a restart expires them. A CLI-only update does not require either.',
   hermes: 'Use the updated CLI and reread changed guidance in the current local classic CLI Agent Session. Refresh the managed Hermes plugin with `notifai hooks install --harness hermes`, then start a fresh classic CLI Agent Session for its current prompt and Question Routing attendant.',
   grok: 'Existing native Grok hooks use the updated adapter on their next invocation. Reread changed guidance in this Agent Session. A newly installed Stop definition needs a fresh Agent Session.',
+  antigravity: 'Existing Antigravity hooks use the updated adapter on their next invocation. Reread changed guidance in this Agent Session. Antigravity reads its hook definitions for each event, so a reinstalled definition needs no fresh session.',
 }
 
 export function updateSessionEffects(harness: SourceContextHarness | null, states: ReadinessState[], restartReason?: string) {

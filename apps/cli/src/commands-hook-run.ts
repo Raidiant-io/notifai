@@ -52,6 +52,7 @@ import {
 } from './hook-lifecycle.js'
 import { cursorHookEnvironment } from './cursor-imported-hook.js'
 import { grokHookEnvironment } from './grok-imported-hook.js'
+import { antigravityHookEnvelope, antigravityHookOutput } from './antigravity-hooks.js'
 import { drainRetirements } from './hook-question-retirement.js'
 import {
   lifecycleStamp,
@@ -200,6 +201,18 @@ export async function hookRunCommand(
   harness?: HookHarness,
   integrationRevision?: string,
 ): Promise<number> {
+  // Antigravity parses hook output strictly against its own schema. The
+  // lifecycle below writes one canonical document; re-encode it on the way out.
+  // Notifai's internal events (question submission, settlement, maintenance)
+  // carry the canonical envelope and answer no Antigravity process.
+  const antigravityNative = harness === 'antigravity' && (HOOK_EVENTS as readonly string[]).includes(event)
+  if (antigravityNative) {
+    const out = deps.io.out
+    deps = { ...deps, io: { ...deps.io, out: (line: string) => {
+      const encoded = antigravityHookOutput(event, line)
+      if (encoded !== undefined) out(encoded)
+    } } }
+  }
   if (
     !(HOOK_EVENTS as readonly string[]).includes(event) &&
     !(INTERNAL_HOOK_EVENTS as readonly string[]).includes(event)
@@ -382,6 +395,15 @@ export async function hookRunCommand(
         envelope.stop_hook_active ??
         (typeof envelope.loop_count === 'number' && envelope.loop_count > 0),
     }
+  }
+  if (antigravityNative) {
+    const native = antigravityHookEnvelope(event, envelope)
+    if ('skip' in native) {
+      start({ outcome: 'ignored' })
+      logger.info('hook.end', { hook: event, outcome: 'ignored', reason: native.skip, decided: false })
+      return EXIT.ok
+    }
+    envelope = native.envelope
   }
   if (harness === 'grok') {
     const native = grokHookEnvelope(envelope)
@@ -830,7 +852,7 @@ export async function hookRunCommand(
     // assessment at turn end and by the Session Attendant. They are claimed
     // only if the activation below prints them.
     const updateNotice = guidanceOn && event === 'session-start' &&
-      ['claude-code', 'codex', 'cursor', 'opencode', 'openclaw', 'hermes'].includes(harness ?? '')
+      ['claude-code', 'codex', 'cursor', 'opencode', 'openclaw', 'hermes', 'antigravity'].includes(harness ?? '')
       ? pendingAgentUpdateNotice({ env: deps.env, now: now(), updateCommand: updateCliCommand(deps) })
       : undefined
     const faultNotice = guidanceOn && event === 'session-start' && harness !== undefined && harness !== 'grok'
@@ -1574,7 +1596,7 @@ function runElsewhereStage(deps: CommandDeps, harness: string | undefined, sessi
  * Codex tool boundaries.
  */
 function guidanceChangeFor(deps: CommandDeps, harness: HookHarness | undefined, envelope: HookEnvelope, cwd: string): string | undefined {
-  if ((harness !== 'claude-code' && harness !== 'codex') || envelope.session_id === undefined || envelope.agent_id !== undefined) return undefined
+  if ((harness !== 'claude-code' && harness !== 'codex' && harness !== 'antigravity') || envelope.session_id === undefined || envelope.agent_id !== undefined) return undefined
   try {
     return claimGuidanceChange(guidanceSessionKey(envelope.session_id, envelope.agent_id), deps.env, rootGuidanceDigest(cwd, deps.env),
       readSessionIncarnation(envelope.session_id, deps.env) !== null, rootGuidanceDelivery(cwd, deps.env, harness, envelope.session_id))

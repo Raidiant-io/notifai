@@ -15,7 +15,7 @@ import { DPAPI_TIMEOUT_MS } from './credentials.js'
 import { FILE_LOCK_WAIT_MS } from './file-lock.js'
 import { isHookInstallableHarness, type HookInstallableHarness } from './harnesses.js'
 import { HOOK_EVENT_TABLE } from './hook-events.js'
-import { CODEX_ATTEND_TIMEOUT_SECONDS, CODEX_INTERRUPT_TIMEOUT_SECONDS, stopHandlerIsDetached } from './install-hooks.js'
+import { CODEX_ATTEND_TIMEOUT_SECONDS, CODEX_INTERRUPT_TIMEOUT_SECONDS, stopHandlerHoldsTurn, stopHandlerIsDetached } from './install-hooks.js'
 import { WINDOWS_DETACH_TIMEOUT_MS } from './launch-self.js'
 import { NON_ROUTING_STOP_TIMEOUT_SECONDS, QUESTION_STOP_TIMEOUT_SECONDS } from './question-timing.js'
 
@@ -89,7 +89,7 @@ export function hookTimeoutSeconds(
     // A command without a harness stamp came from a definition this build did
     // not write; its declared timeout is unknown, so it keeps owner budgets.
     if (harness === undefined) return null
-    return stopHandlerIsDetached(harness) || harness === 'grok'
+    return stopHandlerIsDetached(harness) || stopHandlerHoldsTurn(harness)
       ? QUESTION_STOP_TIMEOUT_SECONDS
       : NON_ROUTING_STOP_TIMEOUT_SECONDS
   }

@@ -77,7 +77,8 @@ found on this computer preselected), then installs hooks, the Notifai skill
 (machine-wide; `--skills-scope project` keeps it to one Project) and command
 approval for Claude Code and Codex into those apps without asking anything
 else. `--apps <ids>` answers the question up front: comma-separated ids
-(`claude-code`, `codex`, `cursor`, `opencode`, `openclaw`, `hermes`, `grok`) or
+(`claude-code`, `codex`, `cursor`, `opencode`, `openclaw`, `hermes`, `grok`,
+`antigravity`) or
 `detected`. The answer is remembered, including declines. A later run offers
 newly detected apps with existing choices kept; unchanged setup needs no new
 selection. Unknown ids from a newer caller are skipped individually.

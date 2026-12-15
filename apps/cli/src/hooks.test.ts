@@ -728,6 +728,18 @@ describe('terminal-first grace window', () => {
   })
 })
 
+describe('Antigravity internal events', () => {
+  it('submits a question from the canonical envelope Notifai hands itself', async () => {
+    const h = harness([])
+    const sessionId = 'antigravity-submission'
+    writeSessionState(sessionId, h.env, { harness: 'antigravity', last_prompt_at: AWAY })
+    writeProjectSession(h.deps.cwd, h.env, sessionId, NOW, 'antigravity')
+    registerQuestion(sessionId, h.env, { question: 'Ship it?', question_id: 'q_antigravity' }, NOW)
+    await hookRunCommand(h.deps, 'question-submission', stdin({ session_id: sessionId, cwd: h.deps.cwd }), 'antigravity')
+    expect(h.recorder.submitted.filter((entry) => isQuestionSubmit(entry))).toHaveLength(1)
+  })
+})
+
 describe('nagging guards', () => {
   it('does not ask twice for one question across successive Stops', async () => {
     const h = harness([])

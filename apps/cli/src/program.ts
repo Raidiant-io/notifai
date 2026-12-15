@@ -375,7 +375,7 @@ export function buildProgram(deps: CommandDeps, options: BuildProgramOptions = {
     )
     .option('--project-id <id>', 'Project identifier slug, saved for this project on this machine (default: derived from the directory name)')
     .option('--json', 'machine-readable final readiness; never prompts')
-    .option('--apps <ids>', 'agent apps to connect: comma-separated ids (claude-code, codex, cursor, opencode, openclaw, hermes, grok) or `detected`; hooks, the skill and command approval go into them without asking')
+    .option('--apps <ids>', 'agent apps to connect: comma-separated ids (claude-code, codex, cursor, opencode, openclaw, hermes, grok, antigravity) or `detected`; hooks, the skill and command approval go into them without asking')
     .option('--wait <seconds>', 'with --json: keep waiting up to this long while the next step is the User\'s (approval, phone, notifications, plan)')
     .option('--no-open', 'never open a setup page in this computer\'s browser')
     .option('--approval <route>', 'computer approval route: qr (default), notification, or browser')
@@ -1110,7 +1110,7 @@ export function buildProgram(deps: CommandDeps, options: BuildProgramOptions = {
     )
     .option(
       '--harness <name>',
-      'claude-code | codex | cursor | opencode | openclaw | hermes | grok (default: every detected harness)',
+      'claude-code | codex | cursor | opencode | openclaw | hermes | grok | antigravity (default: every detected harness)',
     )
     .action((opts: { harness?: string }) => {
       exit(runners.hooksInstall(deps, opts))
@@ -1118,7 +1118,7 @@ export function buildProgram(deps: CommandDeps, options: BuildProgramOptions = {
   hooks
     .command('uninstall')
     .description('Remove the hooks this CLI installed for this machine')
-    .option('--harness <name>', 'claude-code | codex | cursor | opencode | openclaw | hermes | grok (default: detected)')
+    .option('--harness <name>', 'claude-code | codex | cursor | opencode | openclaw | hermes | grok | antigravity (default: detected)')
     .action((opts: { harness?: string }) => {
       exit(runners.hooksUninstall(deps, opts))
     })

@@ -2,6 +2,7 @@ import {
   NON_ROUTING_BLOCKING_STOP_TIMEOUT_SECONDS,
   handlerEvent,
   QUESTION_STOP_TIMEOUT_SECONDS,
+  stopHandlerHoldsTurn,
   stopHandlerIsDetached,
   type Installation,
 } from './install-hooks.js'
@@ -18,8 +19,8 @@ import {
  *     after an ordinary async hook backgrounds. A short configured timeout
  *     alone therefore cannot prove that this route will lose its waiter.
  *   - Codex detaches Stop and routes through its durable session queue.
- *   - Grok holds Stop, so its blocking handler needs the full-window timeout
- *     and must return its decision block directly.
+ *   - Grok and Antigravity hold Stop, so their blocking handler needs the
+ *     full-window timeout and must return its continuation directly.
  *   - Other harnesses cannot own asynchronous Question Routing; they receive
  *     only the shorter bounded cleanup/refusal timeout.
  */
@@ -45,7 +46,7 @@ export function stopShapeProblems(installation: Installation): string[] {
       }
       continue
     }
-    if (installation.harness === 'grok') {
+    if (stopHandlerHoldsTurn(installation.harness)) {
       if (handler.async === true) {
         problems.push(
           `${installation.file} declares an asynchronous ${installation.harness} Stop handler, but ${installation.harness} needs the blocking continuation so the harness consumes the answer output`,

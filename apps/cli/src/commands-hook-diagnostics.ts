@@ -188,7 +188,7 @@ export function activeQuestionRouteProblems(
   if (limits.length) return problems
   const adapter = inspectHookAdapter(deps.hookAdapterHome, deps.hookPlatform)
   problems.push(...adapter.problems)
-  if (['claude-code', 'codex', 'grok'].includes(active.harness)) {
+  if (['claude-code', 'codex', 'grok', 'antigravity'].includes(active.harness)) {
     const nodePath = adapter.target?.kind === 'native' ? undefined : adapter.target?.execPath
     const routes = matching.map(installation => ({
       ...installation, handlers: installation.handlers.filter(handler =>
@@ -257,6 +257,9 @@ export function hookActivationAdvice(installations: Installation[]): string {
   }
   if (harnesses.has('grok')) {
     advice.push('Grok: the first tool result adds guidance. A tool-free turn ends normally. After compaction, the next tool result restores guidance')
+  }
+  if (harnesses.has('antigravity')) {
+    advice.push('Antigravity: hooks load for each event; a new conversation receives guidance at its start, and a prompt in an existing one activates its question routing')
   }
   return `${advice.join('. ')}.`
 }

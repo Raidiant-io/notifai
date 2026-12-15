@@ -115,6 +115,9 @@ function harnessEnvCandidates(env: NodeJS.ProcessEnv): ActiveHarnessSession[] {
   }
   const grokSession = env['GROK_SESSION_ID']?.trim()
   if (grokSession) candidates.push({ harness: 'grok', label: 'Grok', sessionId: grokSession })
+  // Antigravity names its conversation in every hook and `run_command` shell.
+  const antigravitySession = env['ANTIGRAVITY_CONVERSATION_ID']?.trim()
+  if (antigravitySession) candidates.push({ harness: 'antigravity', label: 'Antigravity', sessionId: antigravitySession })
   const hermesSession = env['HERMES_SESSION_ID']
   if (hermesSession !== undefined && hermesSession !== '') {
     const integrationInstance = hermesClassicCliLocalInstance(env)
@@ -169,13 +172,15 @@ export function markerInsideItsHost(
 
 /**
  * Executable names that identify a harness's own process where nothing
- * recorded it: Codex (as `markerInsideItsHost`) and the Cursor agent CLI (as
- * `cursor-attendant.ts`). Other harnesses are placed only by a recorded or
- * declared process; their executables (Node, Python) name no harness.
+ * recorded it: Codex (as `markerInsideItsHost`), the Cursor agent CLI (as
+ * `cursor-attendant.ts`) and the Antigravity CLI. Other harnesses are placed
+ * only by a recorded or declared process; their executables (Node, Python)
+ * name no harness.
  */
 const HOST_EXECUTABLE: Partial<Record<SourceContextHarness, (name: string) => boolean>> = {
   codex: (name) => name.toLowerCase().startsWith('codex'),
   cursor: (name) => name === 'cursor-agent',
+  antigravity: (name) => name === 'agy',
 }
 
 /**

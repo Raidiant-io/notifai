@@ -1,0 +1,177 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, describe, expect, it } from 'vitest'
+import {
+  ANTIGRAVITY_HOOK_NAME,
+  antigravityHookEnvelope,
+  antigravityHookOutput,
+  editAntigravityHooks,
+} from './antigravity-hooks.js'
+import { sourceContextHarnessSession } from './commands-harness-context.js'
+import { EXIT, type CommandDeps } from './commands-core.js'
+import { hooksInstallCommand, hooksUninstallCommand } from './commands-hook-install.js'
+import { hookRunCommand } from './commands-hook-run.js'
+import { stopShapeProblems } from './commands-hook-shape.js'
+import { questionRoutingCapability } from './harnesses.js'
+import { requiredHookEvents } from './hook-events.js'
+import { buildAntigravityHookSpec, findInstallations, handlerEvent, QUESTION_STOP_TIMEOUT_SECONDS } from './install-hooks.js'
+import { enableProject, projectBinding } from './project-enablement.js'
+
+/** Another tool's hook, as it sits in a real shared global file. */
+const FOREIGN = `{
+  "other-tool": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "/bin/sh -c 'printf \\"%s\\\\n\\" \\"{}\\"'",
+        "timeout": 10
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [{ "type": "command", "command": "./check.sh", "timeout": 10 }]
+      }
+    ]
+  }
+}
+`
+
+const roots: string[] = []
+afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
+
+function fixture() {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'notifai-antigravity-'))
+  roots.push(root)
+  const home = path.join(root, 'home')
+  mkdirSync(home, { recursive: true })
+  const out: string[] = []
+  const err: string[] = []
+  const unexpected = () => { throw new Error('Installer must not access credentials or network') }
+  const deps: CommandDeps = {
+    cwd: root,
+    env: { HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_STATE_HOME: path.join(home, '.local', 'state') },
+    hookAdapterHome: path.join(root, 'adapter'),
+    hookPlatform: 'darwin',
+    io: { out: (line) => out.push(line), err: (line) => err.push(line) },
+    store: { load: unexpected, save: unexpected, clear: unexpected, describe: unexpected },
+    clientFactory: unexpected,
+  }
+  const flags = {
+    harness: 'antigravity', execPath: process.execPath,
+    scriptPath: fileURLToPath(new URL('./commands-hook-install.ts', import.meta.url)),
+  }
+  return { root, home, deps, flags, out, err, file: path.join(home, '.gemini', 'config', 'hooks.json') }
+}
+
+describe('Antigravity hooks.json', () => {
+  it('owns only its key and restores every other byte on removal', () => {
+    const spec = { Stop: [{ type: 'command' as const, command: 'notifai hook stop', timeout: 5 }] }
+    const installed = editAntigravityHooks(FOREIGN, spec)
+    const parsed = JSON.parse(installed)
+    expect(Object.keys(parsed)).toEqual(['other-tool', ANTIGRAVITY_HOOK_NAME])
+    expect(parsed[ANTIGRAVITY_HOOK_NAME]).toEqual(spec)
+    expect(installed.startsWith(FOREIGN.slice(0, FOREIGN.lastIndexOf('}')).trimEnd())).toBe(true)
+    expect(editAntigravityHooks(installed, undefined)).toBe(FOREIGN)
+    expect(editAntigravityHooks(FOREIGN, undefined)).toBe(FOREIGN)
+    expect(JSON.parse(editAntigravityHooks('', spec))).toEqual({ [ANTIGRAVITY_HOOK_NAME]: spec })
+  })
+
+  it('refuses a document it cannot edit safely', () => {
+    expect(() => editAntigravityHooks('{"other-tool": ', {})).toThrow(/not valid JSON/)
+    expect(() => editAntigravityHooks('[]', {})).toThrow(/not a JSON object/)
+  })
+
+  it('declares the prompt hook, a full-window held Stop and the activation start', () => {
+    const spec = buildAntigravityHookSpec({ adapterPath: '/home/u/.notifai/bin/hook-adapter', harness: 'antigravity', platform: 'darwin' })
+    expect(Object.keys(spec)).toEqual(['SessionStart', 'PreInvocation', 'Stop'])
+    expect(Object.values(spec).map((handlers) => handlerEvent(handlers[0]!.command))).toEqual(['session-start', 'user-prompt-submit', 'stop'])
+    for (const [handler] of Object.values(spec)) {
+      expect(Object.keys(handler!).sort()).toEqual(['command', 'timeout', 'type'])
+      expect(handler!.command).toMatch(/--owner notifai --harness antigravity --integration-revision [a-f0-9]{64}$/)
+    }
+    expect(spec['Stop']![0]!.timeout).toBe(QUESTION_STOP_TIMEOUT_SECONDS)
+    expect(requiredHookEvents('antigravity')).toEqual(['session-start', 'user-prompt-submit', 'stop'])
+    expect(questionRoutingCapability('antigravity').stopContinuation).toBe('decision-block')
+  })
+
+  it('installs beside another tool, is a complete route, and uninstalls to the original bytes', () => {
+    const f = fixture()
+    mkdirSync(path.dirname(f.file), { recursive: true })
+    writeFileSync(f.file, FOREIGN)
+    expect(hooksInstallCommand(f.deps, f.flags)).toBe(EXIT.ok)
+    expect(JSON.parse(readFileSync(f.file, 'utf8'))['other-tool']).toEqual(JSON.parse(FOREIGN)['other-tool'])
+    const installations = findInstallations(f.deps.env, f.deps.hookAdapterHome, 'darwin').filter((i) => i.harness === 'antigravity')
+    expect(installations).toHaveLength(1)
+    expect(installations[0]!.problems ?? []).toEqual([])
+    expect(stopShapeProblems(installations[0]!)).toEqual([])
+    expect(installations[0]!.handlers.map((handler) => handler.event)).toEqual(['SessionStart', 'PreInvocation', 'Stop'])
+
+    // A second install changes nothing.
+    const once = readFileSync(f.file, 'utf8')
+    expect(hooksInstallCommand(f.deps, f.flags)).toBe(EXIT.ok)
+    expect(readFileSync(f.file, 'utf8')).toBe(once)
+
+    expect(hooksUninstallCommand(f.deps, f.flags)).toBe(EXIT.ok)
+    expect(readFileSync(f.file, 'utf8')).toBe(FOREIGN)
+  })
+
+  it('reports a switched-off Notifai hook and creates the file when absent', () => {
+    const f = fixture()
+    expect(hooksInstallCommand(f.deps, f.flags)).toBe(EXIT.ok)
+    expect(existsSync(f.file)).toBe(true)
+    const document = JSON.parse(readFileSync(f.file, 'utf8'))
+    writeFileSync(f.file, JSON.stringify({ [ANTIGRAVITY_HOOK_NAME]: { enabled: false, ...document[ANTIGRAVITY_HOOK_NAME] } }))
+    const [installation] = findInstallations(f.deps.env, f.deps.hookAdapterHome, 'darwin').filter((i) => i.harness === 'antigravity')
+    expect(installation?.problems?.join(' ')).toMatch(/switched off/)
+  })
+})
+
+describe('Antigravity callbacks', () => {
+  const base = { conversationId: 'c-1', rootConversationId: 'c-1', cwd: '/work', workspacePaths: ['/work'], lastUserInput: 'Fix it', transcriptPath: '/t.jsonl' }
+
+  it('maps the conversation to the Agent Session and acts only where Antigravity can take the output', () => {
+    expect(antigravityHookEnvelope('user-prompt-submit', { ...base, invocationNum: 0 } as never)).toEqual({
+      envelope: expect.objectContaining({ session_id: 'c-1', cwd: '/work', prompt: 'Fix it', transcript_path: '/t.jsonl' }),
+    })
+    expect(antigravityHookEnvelope('user-prompt-submit', { ...base, invocationNum: 1 } as never)).toEqual({ skip: 'antigravity-continuation-model-call' })
+    expect(antigravityHookEnvelope('stop', { ...base, terminationReason: 'NO_TOOL_CALL', continuationActive: true } as never))
+      .toEqual({ envelope: expect.objectContaining({ session_id: 'c-1', stop_hook_active: true }) })
+    expect(antigravityHookEnvelope('stop', { ...base, terminationReason: 'USER_CANCELED' } as never)).toEqual({ skip: 'antigravity-stop-cannot-continue' })
+    expect(antigravityHookEnvelope('session-start', { ...base, rootConversationId: 'parent' } as never)).toEqual({ skip: 'antigravity-child-conversation' })
+    expect(antigravityHookEnvelope('session-start', { cwd: '/work' } as never)).toEqual({ skip: 'antigravity-session-identity-unavailable' })
+  })
+
+  it('re-encodes canonical output for its strict schema', () => {
+    expect(JSON.parse(antigravityHookOutput('stop', JSON.stringify({ decision: 'block', reason: 'answer' }))!))
+      .toEqual({ decision: 'continue', reason: 'answer' })
+    const context = JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'guidance' } })
+    expect(JSON.parse(antigravityHookOutput('session-start', context)!))
+      .toEqual({ injectSteps: [{ systemMessage: { systemMessage: 'guidance' } }] })
+    expect(antigravityHookOutput('stop', context)).toBeUndefined()
+    expect(antigravityHookOutput('session-start', 'plain text')).toBeUndefined()
+  })
+
+  it('names the exact conversation in Source Context', () => {
+    expect(sourceContextHarnessSession({ ANTIGRAVITY_CONVERSATION_ID: ' c-1 ' }, '/work', 1))
+      .toMatchObject({ harness: 'antigravity', label: 'Antigravity', sessionId: 'c-1' })
+    expect(sourceContextHarnessSession({ ANTIGRAVITY_CONVERSATION_ID: ' ' }, '/work', 1)).toBeNull()
+  })
+
+  it('activates a started conversation with an injected system message', async () => {
+    const f = fixture()
+    execFileSync('git', ['init', '-q'], { cwd: f.root })
+    enableProject(projectBinding(f.root, f.deps.env)!)
+    const code = await hookRunCommand(f.deps, 'session-start', async () => JSON.stringify({
+      ...base, cwd: f.root, workspacePaths: [f.root], hookEventName: 'SessionStart',
+    }), 'antigravity')
+    expect(code).toBe(EXIT.ok)
+    expect(f.out).toHaveLength(1)
+    const output = JSON.parse(f.out[0]!)
+    expect(Object.keys(output)).toEqual(['injectSteps'])
+    expect(output.injectSteps[0].systemMessage.systemMessage).toContain('Notifai is enabled for this Project.')
+  })
+})

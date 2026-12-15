@@ -1830,7 +1830,7 @@ function hookChecks(deps: CommandDeps, codexTrust: CodexTrust): HookCheck[] {
     ok: shapeProblems.length === 0,
     detail:
       shapeProblems.length === 0
-        ? `every installed Stop handler declares the shape its harness and host need: Codex and Claude Code async everywhere, Grok blocking with an explicit ${QUESTION_STOP_TIMEOUT_SECONDS}s full-window budget; non-routing blocking hosts ${NON_ROUTING_BLOCKING_STOP_TIMEOUT_SECONDS}s`
+        ? `every installed Stop handler declares the shape its harness and host need: Codex and Claude Code async everywhere, Grok and Antigravity blocking with an explicit ${QUESTION_STOP_TIMEOUT_SECONDS}s full-window budget; non-routing blocking hosts ${NON_ROUTING_BLOCKING_STOP_TIMEOUT_SECONDS}s`
         : shapeProblems.join('; '),
   })
 
@@ -2204,6 +2204,15 @@ function wakeRouteCheck(
       reportOnly: true,
       technical: { direct_wake_optional: true },
       detail: 'Grok waits for answers at Stop. Shared-leader sessions receive claimed answer interjections, Notes and Answer Edits. On macOS, regular Orca chats and T3 Code threads can wake through their app. Other eligible sessions can wake for Notes and Answer Edits through a live Grok monitor.',
+    }
+  }
+  if (active.harness === 'antigravity') {
+    return {
+      name: 'hooks (wake route)',
+      ok: false,
+      reportOnly: true,
+      technical: { direct_wake_optional: true },
+      detail: 'Antigravity waits for answers at Stop and continues this same conversation with the answer. Messages typed meanwhile queue behind the wait; Esc ends it, and the answer then arrives with the next prompt. Session Notes and Answer Edits are unavailable.',
     }
   }
   return null

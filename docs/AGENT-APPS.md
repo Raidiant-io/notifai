@@ -9,7 +9,7 @@ report. The app list is complete for this CLI's `supported_ids`.
 ```json
 {
   "agent_apps": {
-    "supported_ids": ["claude-code", "codex", "cursor", "opencode", "openclaw", "hermes", "grok"],
+    "supported_ids": ["claude-code", "codex", "cursor", "opencode", "openclaw", "hermes", "grok", "antigravity"],
     "apps": [
       {
         "id": "codex",
@@ -84,6 +84,7 @@ performed. An unrecognized install location remains undetected.
 | OpenClaw | `openclaw` | Common command locations above |
 | Hermes | `hermes` | `${HERMES_HOME:-~/.hermes}/hermes-agent/venv/bin/hermes` (`Scripts/hermes.exe` on Windows) |
 | Grok | `grok` | Common command locations above |
+| Antigravity | `agy` | Common command locations above |
 
 macOS bundle candidates are checked under `/Applications` and `~/Applications`;
 a bundle directory alone is insufficient. Windows uses `claude.cmd` for the
