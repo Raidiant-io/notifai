@@ -14,12 +14,16 @@
  * - an image's bytes are the JPEG, PNG or GIF its name says, so nothing else
  *   leaves under an image name.
  *
- * The opened descriptor must match the checked file, and the path is
- * rechecked before reading. Changed paths or files are refused.
- * `docs/TRUST.md` states the policy.
+ * The opened descriptor must match the checked file, and the path is proven
+ * before reading: each component must be the named child of the folder
+ * before it, looked up from inside that folder rather than by path, so a
+ * component swapped and restored around a check cannot redirect it. Unrelated
+ * activity in those folders is not a change. Changed paths or files are
+ * refused. `docs/TRUST.md` states the policy.
  */
 import { closeSync, constants, fstatSync, lstatSync, openSync, readlinkSync, readSync, type BigIntStats } from 'node:fs'
 import path from 'node:path'
+import { isMainThread } from 'node:worker_threads'
 import { isH264Video, NOTIFICATION_IMAGE_MAX_BYTES } from '@raidiant/notifai-protocol'
 
 /** A Body or form file; far above what the service accepts, far below anything costly. */
@@ -80,7 +84,65 @@ function sameIdentity(left: BigIntStats, right: BigIntStats): boolean {
   return left.ino !== 0n && left.dev === right.dev && left.ino === right.ino && left.mode === right.mode
 }
 
-/** Recheck children before parents, including parent change times for ABA swaps. */
+/**
+ * Proves the recorded path without trusting any path lookup. Starting at the
+ * root, the working directory steps into one recorded folder at a time, and
+ * each component, the file included, is looked up by name inside the folder
+ * the working directory holds. A working directory refers to the folder
+ * itself, not to its path, so a component swapped to a link and restored
+ * between two lookups cannot redirect these, and entries created or removed
+ * beside the path do not matter. Every call here is synchronous, so no other
+ * JavaScript runs before the original working directory is restored.
+ * `unavailable`: no such proof here (Windows, a worker thread, a working
+ * directory or folder this process may not use); fall back to pinning the
+ * folders' change times, which is safe but refuses busy folders.
+ */
+function provenPath(entries: PathEntry[]): 'proven' | 'changed' | 'unavailable' {
+  if ((process.platform !== 'darwin' && process.platform !== 'linux') || !isMainThread) return 'unavailable'
+  let original: string
+  try {
+    original = process.cwd()
+  } catch {
+    return 'unavailable'
+  }
+  const here = (): BigIntStats => lstatSync('.', { bigint: true })
+  try {
+    process.chdir(entries[0]!.file)
+    if (!sameIdentity(entries[0]!.stat, here())) return 'changed'
+    for (const [index, entry] of entries.entries()) {
+      if (index === 0) continue
+      const name = path.basename(entry.file)
+      if (!sameIdentity(entry.stat, lstatSync(name, { bigint: true }))) return 'changed'
+      if (index === entries.length - 1) break
+      // A checked system alias continues in its root-owned target, which only
+      // root can move.
+      const folder = entry.stat.isSymbolicLink() ? aliasTarget(entry.file) : entry
+      process.chdir(folder === entry ? name : folder.file)
+      if (!sameIdentity(folder.stat, here())) return 'changed'
+    }
+    return 'proven'
+  } catch (error) {
+    // A missing or replaced component is a change; anything else (a sandbox
+    // refusing the lookup, say) leaves the fallback to decide.
+    const code = (error as NodeJS.ErrnoException).code
+    return code === 'ENOENT' || code === 'ENOTDIR' || code === 'ELOOP' || code === 'ESTALE' ? 'changed' : 'unavailable'
+  } finally {
+    process.chdir(original)
+  }
+}
+
+function aliasTarget(alias: string): PathEntry {
+  const file = `/${MACOS_ALIASES[alias.toLowerCase()]!}`
+  const stat = lstatSync(file, { bigint: true })
+  if (!stat.isDirectory()) throw Object.assign(new Error(`${file} is not a folder`), { code: 'ENOTDIR' })
+  return { file, stat }
+}
+
+/**
+ * Where no pinned lookup exists, recheck children before parents, including
+ * folder change times for ABA swaps. Unrelated activity in a folder changes
+ * its change time too, so busy folders can be refused here.
+ */
 function unchangedPath(entries: PathEntry[]): boolean {
   return entries.toReversed().every(({ file, stat }) => {
     const now = lstatSync(file, { bigint: true })
@@ -156,7 +218,9 @@ function readAttempt(cwd: string, file: string, name: string, maxBytes: number, 
         : changed()
     }
     if (!sameIdentity(entries[entries.length - 1]!.stat, stat)) return changed()
-    if (!unchangedPath(entries)) return pathChanged()
+    const proof = provenPath(entries)
+    if (proof === 'changed') return changed()
+    if (proof === 'unavailable' && !unchangedPath(entries)) return pathChanged()
     if (!stat.isFile()) return { ok: false, error: `${name} "${file}" is not a regular file.` }
     if (stat.nlink > 1n) return { ok: false, error: `${name} "${file}" has more than one hard link; Notifai reads only files with a single name.` }
     if (stat.size > BigInt(maxBytes)) return { ok: false, error: `${name} "${file}" is larger than ${maxBytes} bytes.` }
@@ -171,7 +235,9 @@ function readAttempt(cwd: string, file: string, name: string, maxBytes: number, 
     const bytes = buffer.subarray(0, length)
     const after = fstatSync(fd, { bigint: true })
     if (!sameIdentity(stat, after) || after.nlink > 1n || after.ctimeNs !== stat.ctimeNs) return changed()
-    if (!unchangedPath(entries)) return pathChanged()
+    // A proven descriptor stays the file proven at the path; only the
+    // fallback needs the folders unchanged across the read.
+    if (proof === 'unavailable' && !unchangedPath(entries)) return pathChanged()
     if (bytes.byteLength > maxBytes) return { ok: false, error: `${name} "${file}" is larger than ${maxBytes} bytes.` }
     return { ok: true, path: absolute, bytes }
   } catch {

@@ -218,9 +218,16 @@ Mechanical enforcement complements the agent rule:
   2. It is a regular file with one hard link, within its size limit: the media
      limit for an image or video, 1 MiB for a Body or form; intentional hard-linked
      inputs must be copied to a new file instead.
-  3. The opened descriptor's device and inode must match the checked file,
-     and every path component is rechecked before reading; changed identities,
-     link counts or change times are refused, including after the bounded read.
+  3. The opened descriptor's device and inode must match the checked file.
+     Before reading, on macOS and Linux, each path component, the file
+     included, must be the named child of the folder before it, looked up from
+     inside that folder (the working directory steps through the path) rather
+     than by path, so a folder swapped to a link and restored around the checks
+     cannot redirect the read, and unrelated files coming and going in those
+     folders do not matter. Where that is unavailable (Windows, or a sandbox
+     that refuses it), every component is rechecked instead, and changed
+     identities or change times are refused. Changed file identities, link
+     counts or change times are refused, including after the bounded read.
   4. An image's bytes begin with the JPEG, PNG or GIF signature its name says;
      arbitrary bytes after that signature are not checked, because a path or
      link cannot make an existing private file begin with an image signature.

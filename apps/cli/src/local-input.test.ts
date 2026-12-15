@@ -1,5 +1,5 @@
 import type * as NodeFs from 'node:fs'
-import { linkSync,mkdirSync,mkdtempSync,realpathSync,rmSync,symlinkSync,writeFileSync } from 'node:fs'
+import { linkSync,mkdirSync,mkdtempSync,realpathSync,renameSync,rmdirSync,rmSync,symlinkSync,unlinkSync,writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll,afterEach,describe,expect,it,vi } from 'vitest'
@@ -12,12 +12,17 @@ const hooks = vi.hoisted(() => ({
   rootOwnedLink: undefined as string | undefined,
   aliasTarget: undefined as string | undefined,
   unownedAlias: undefined as string | undefined,
+  // Unlike the one-shot hooks above, these run before every call until cleared.
+  eachOpen: undefined as (() => void) | undefined,
+  steer: undefined as ((file: string) => void) | undefined,
 }))
 vi.mock('node:fs', async importOriginal => {
   const fs = await importOriginal<typeof NodeFs>()
   return {
     ...fs,
     openSync: (...args: Parameters<typeof fs.openSync>) => {
+      hooks.steer?.(String(args[0]))
+      hooks.eachOpen?.()
       const before = hooks.beforeOpen
       hooks.beforeOpen = undefined
       before?.()
@@ -28,10 +33,12 @@ vi.mock('node:fs', async importOriginal => {
       return fd
     },
     readlinkSync: (...args: Parameters<typeof fs.readlinkSync>) => {
+      hooks.steer?.(String(args[0]))
       if (String(args[0]) === '/tmp' && hooks.aliasTarget !== undefined) return hooks.aliasTarget
       return fs.readlinkSync(...args)
     },
     lstatSync: (...args: Parameters<typeof fs.lstatSync>) => {
+      hooks.steer?.(String(args[0]))
       const stat = fs.lstatSync(...args)
       if (stat === undefined) return stat
       const isRoot = String(args[0]) === hooks.rootOwnedLink
@@ -49,6 +56,8 @@ afterEach(() => {
   hooks.rootOwnedLink = undefined
   hooks.aliasTarget = undefined
   hooks.unownedAlias = undefined
+  hooks.eachOpen = undefined
+  hooks.steer = undefined
 })
 
 /**
@@ -139,8 +148,94 @@ describe('concurrent paths and hard links', () => {
     expect(read).toMatchObject({ ok: false, error: expect.stringContaining('hard link') })
   })
 
-  // Junctions need no Windows symlink privilege, so this must run on Windows.
+  // Junctions need no Windows symlink privilege, so these must run on Windows.
+  const types = process.platform === 'win32' ? ['junction'] as const : ['dir'] as const
+  it.each(types)('refuses a parent swapped to a %s before open', type => {
+    const { home, repo } = machine()
+    const assets = path.join(repo, 'assets')
+    const privateDir = path.join(home, '.ssh')
+    writeFileSync(path.join(assets, 'summary.md'), 'public summary')
+    writeFileSync(path.join(privateDir, 'summary.md'), KEY)
+    hooks.beforeOpen = () => {
+      renameSync(assets, `${assets}-saved`)
+      symlinkSync(privateDir, assets, type)
+    }
+    expect(readLocalText(repo, 'assets/summary.md', '--body-file').ok).toBe(false)
+  })
 
+  it.each(types)('refuses a private descriptor even if the %s is removed after open', type => {
+    const { home, repo } = machine()
+    const assets = path.join(repo, 'assets')
+    const privateDir = path.join(home, '.ssh')
+    writeFileSync(path.join(assets, 'shot.png'), PNG)
+    writeFileSync(path.join(privateDir, 'shot.png'), Buffer.concat([PNG, Buffer.from('private picture')]))
+    hooks.beforeOpen = () => {
+      renameSync(assets, `${assets}-saved`)
+      symlinkSync(privateDir, assets, type)
+    }
+    hooks.afterOpen = () => {
+      rmSync(assets, { recursive: true, force: true })
+      renameSync(`${assets}-saved`, assets)
+    }
+    expect(readLocalImage(repo, 'assets/shot.png', '--image').ok).toBe(false)
+  })
+
+  // The strongest swap-and-restore schedule: before every path lookup, the
+  // repository puts the folder in whichever state fools that lookup. Lookups
+  // through the folder meet a link to the private copy; lookups of the folder
+  // itself, or above it, meet the real one. Checking each component by path,
+  // however often, accepts the private file. Windows has no lookup from inside
+  // a folder in Node, so there the refusal still rests on change times, which
+  // this schedule defeats.
+  it.runIf(canLink && process.platform !== 'win32').each(['parent', 'grandparent'] as const)('refuses a %s folder swapped to a link around every lookup', level => {
+    const { home, repo } = machine()
+    const privateRepo = path.join(home, 'private-repo')
+    mkdirSync(path.join(privateRepo, 'assets'), { recursive: true })
+    writeFileSync(path.join(repo, 'assets', 'shot.png'), PNG)
+    writeFileSync(path.join(privateRepo, 'assets', 'shot.png'), Buffer.concat([PNG, Buffer.from('private picture')]))
+    const swapped = level === 'parent' ? path.join(repo, 'assets') : repo
+    const privateTarget = level === 'parent' ? path.join(privateRepo, 'assets') : privateRepo
+    let linked = false
+    const set = (link: boolean) => {
+      if (linked === link) return
+      if (link) {
+        renameSync(swapped, `${swapped}-saved`)
+        symlinkSync(privateTarget, swapped, 'dir')
+      } else {
+        unlinkSync(swapped)
+        renameSync(`${swapped}-saved`, swapped)
+      }
+      linked = link
+    }
+    let swaps = 0
+    hooks.steer = file => {
+      const resolved = path.resolve(file)
+      const before = linked
+      if (resolved.startsWith(swapped + path.sep)) set(true)
+      else if (swapped === resolved || swapped.startsWith(resolved + path.sep)) set(false)
+      if (linked !== before) swaps++
+    }
+    const read = readLocalImage(repo, 'assets/shot.png', '--image')
+    hooks.steer = undefined
+    set(false)
+    // The schedule really did redirect lookups; the read was still refused.
+    expect(swaps).toBeGreaterThan(0)
+    expect(read).toEqual({ ok: false, error: '--image "assets/shot.png" changed while its path was being checked; write a new file and try again.' })
+  })
+
+  // Windows still pins the folders' change times, so busy folders are refused there.
+  it.runIf(process.platform !== 'win32')('accepts an image while other work keeps changing the folders above it', () => {
+    // A Downloads folder, /tmp or a shared test directory: entries come and go
+    // beside the image's folder throughout the read.
+    const { repo } = machine()
+    const folder = path.join(repo, 'assets', 'shots')
+    mkdirSync(folder)
+    writeFileSync(path.join(folder, 'shot.png'), PNG)
+    hooks.eachOpen = () => {
+      for (const busy of [repo, path.join(repo, 'assets')]) rmdirSync(mkdtempSync(path.join(busy, 'other-')))
+    }
+    expect(readLocalImage(repo, 'assets/shots/shot.png', '--image')).toMatchObject({ ok: true, mediaType: 'image/png' })
+  })
 
   it('retries unrelated directory activity while keeping the original file pinned', () => {
     const { repo } = machine()

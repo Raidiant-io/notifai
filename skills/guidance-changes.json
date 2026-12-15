@@ -1,5 +1,5 @@
 {
-  "current": "a608c997b434d3a2d7e7f8872aedc95e981e93339210e082fef28843ec332caf",
+  "current": "0c46a8c394ef3bf10f40baa21b6e331c9bd4f7a6ffd1b3d83df98be645c9b927",
   "releases": [
     {
       "digest": "3e47b01bc6bbfb43e910c660b9964fab6459d75148c3c02dcbcd0be64cfb2963",
@@ -508,6 +508,10 @@
     {
       "digest": "a608c997b434d3a2d7e7f8872aedc95e981e93339210e082fef28843ec332caf",
       "note": "Antigravity is a supported agent app. `notifai hooks install --harness antigravity` adds a `notifai` entry to Antigravity's global hooks.json and leaves other entries alone. Sends and questions from an Antigravity conversation name that exact conversation; an answer returns at Stop in the same conversation, or with the next prompt after Esc."
+    },
+    {
+      "digest": "0c46a8c394ef3bf10f40baa21b6e331c9bd4f7a6ffd1b3d83df98be645c9b927",
+      "note": "On macOS and Linux, a local image, video, Body or form file in a busy folder such as Downloads or /tmp is no longer refused as \"changed while its path was being checked\" because other files came and went beside it. A folder on its path swapped to a link around the check is still refused."
     }
   ]
 }
