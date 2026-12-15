@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "behavior_digest": "sha256:891f1eea3334877b51f9f2c8fb5d3eba0b32f032985b9965210c62e306f5c1f5",
+  "behavior_digest": "sha256:5d125a4dc2fb00c10d552d2166f1124f264f85b6b5d83f7fd40d6569a9cce084",
   "outcome": "guidance-updated",
   "surfaces_reviewed": [
     "lifecycle-hooks",
@@ -9,5 +9,5 @@
     "cli-readiness",
     "domain-terms"
   ],
-  "reason": "Antigravity becomes a supported harness. Lifecycle hooks map Antigravity's SessionStart, PreInvocation and Stop payloads onto the existing session-start, prompt and Stop lifecycle and re-encode their output as injected system messages and a continue decision. Harness setup gains harness-antigravity.md, whose delivery contract matches the declared capability and the doctor route row, and says Antigravity's own question tool is not linked. CLI readiness lists antigravity among agent apps, hooks and skills. Domain terms are unchanged."
+  "reason": "Local file intake (images, videos, Body and form files) proves each path component from inside its parent folder on macOS and Linux instead of comparing ancestor change times, so files in busy folders are no longer refused while a folder swapped to a link around the check still is; Windows and sandboxed lookups keep the old check. TRUST.md describes the new check. Agents receive one guidance-change note saying this; the skill text, lifecycle hooks, harness setup, readiness and domain terms are otherwise unchanged."
 }
