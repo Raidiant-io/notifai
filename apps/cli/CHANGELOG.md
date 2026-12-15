@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [14.9.0](https://github.com/Raidiant-io/notifai/compare/v14.8.0...v14.9.0) (2026-12-15)
+
+### Features
+
+* Notifai now works with the Antigravity CLI (`agy`). Run `notifai hooks install --harness antigravity`, or choose Antigravity in `notifai init`, and its agents can send notifications and questions. When an agent asks, the conversation waits at the end of its turn and carries on with your answer.
+
 ## [14.8.0](https://github.com/Raidiant-io/notifai/compare/v14.7.9...v14.8.0) (2026-12-15)
 
 ### Features
