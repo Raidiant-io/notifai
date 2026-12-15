@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [14.8.0](https://github.com/Raidiant-io/notifai/compare/v14.7.9...v14.8.0) (2026-12-15)
+
+### Features
+
+* Send photos from a companion app in a session note. The receiving agent gets a command to open the photos privately after acknowledging your note.
+* Attach a local H.264 MP4 clip up to 10 MiB to a notification or question with `--video demo.mp4`. Clips appear after the images. You can include up to eight attachments in total.
+* Send a before and after with `--image before.png --image after.png --compare 1,2`. Repeat `--compare` for additional pairs of consecutive images.
+* Agents can use image positions, pin comments and colored drawing coordinates in notes to identify exactly what you mean.
+
 ## [14.7.9](https://github.com/Raidiant-io/notifai/compare/v14.7.8...v14.7.9) (2026-12-01)
 
 ### Bug Fixes
