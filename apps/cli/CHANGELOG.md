@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [14.10.0](https://github.com/Raidiant-io/notifai/compare/v14.9.1...v14.10.0) (2026-12-16)
+
+### Features
+
+* On macOS, an Antigravity conversation in an Orca chat now takes Session Notes and answer edits from your devices, whether it is working or idle, and your devices show whether it is running. A question no longer holds the chat: its turn ends, you can keep messaging the agent, and your answer arrives like a note. In a terminal, notes and answer edits reach a conversation while it is working.
+* Notifai is verified with the Antigravity app, the Antigravity IDE's agent and `agy acp` under clients such as Orca. On Linux and Windows, the hooks Notifai installs are verified to run.
+* `notifai init --antigravity-commands` adds a `command(notifai)` allow rule to Antigravity's permission settings, and to the Antigravity app's when it is installed, so Notifai commands no longer wait on a permission prompt you cannot see while away. `notifai doctor` reports a missing rule as `antigravity-commands`.
+* Antigravity's own question tool, which your devices never see, is refused while Notifai is set up and points the agent to `notifai ask`. Antigravity subagents get worker guidance, and their delegated questions continue the conversation that started them.
+* Notifai's hook on later Antigravity model calls now finishes in about 3 ms instead of 90 to 160 ms.
+
 ## [14.9.1](https://github.com/Raidiant-io/notifai/compare/v14.9.0...v14.9.1) (2026-12-16)
 
 ### Bug Fixes
