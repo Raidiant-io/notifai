@@ -83,7 +83,7 @@ import { projectBinding, lifecycleGuidanceEnabled } from './project-enablement.j
 import { workspaceExclusion } from './workspace-eligibility.js'
 import { releaseCodexCardHandbacks } from './codex-card-handback.js'
 import { codexCardPostToolUse, codexPreToolUse } from './codex-question-hooks.js'
-import { grokQuestionFormGate, unlinkedQuestionFormContext } from './unlinked-question-forms.js'
+import { antigravityQuestionToolGate, grokQuestionFormGate, unlinkedQuestionFormContext } from './unlinked-question-forms.js'
 import { spawnQuestionSettlement } from './question-settlement-process.js'
 import { QUESTION_WAITER_CEILING_SECONDS } from './question-timing.js'
 import { PROMPT_CONTEXT_REACHES_MODEL, rootGuidanceDigest, rootGuidanceDelivery, sessionActivationOutput, userPromptContextOutput } from './session-activation.js'
@@ -404,6 +404,8 @@ export async function hookRunCommand(
       return EXIT.ok
     }
     envelope = native.envelope
+    // A subagent's start is its root's `subagent-start` (worker context).
+    event = native.event
   }
   if (harness === 'grok') {
     const native = grokHookEnvelope(envelope)
@@ -600,6 +602,11 @@ export async function hookRunCommand(
       // Activation rides on PostToolUse. Grok 1.0.70 cuts a deny reason to
       // 256 characters, so activation sent as one read only as a blocked tool.
       if (harness === 'grok') grokQuestionFormGate(deps, envelope, cwd)
+      if (harness === 'antigravity') {
+        const refused = antigravityQuestionToolGate(deps, envelope, cwd)
+        logger.info('hook.end', { hook: event, outcome: refused ? 'question-tool-refused' : 'checked', decided: refused })
+        return EXIT.ok
+      }
       const changed = harness === 'codex' && lifecycleEnabled() ? guidanceChangeFor(deps, harness, envelope, cwd) : undefined
       let wrote = false
       const io = { ...deps.io, out: (line: string) => {

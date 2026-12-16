@@ -12,14 +12,19 @@ another tool's hooks there. Antigravity reads the file for each event, so a
 new conversation receives Notifai's guidance as it starts, and a prompt in an
 existing conversation activates its question routing.
 
-Support is verified with the Antigravity CLI (`agy`) on macOS. Other Antigravity
-surfaces may load the same file; `notifai doctor` and a natural callback, not
-this file, show whether a surface loaded it.
+Support is verified with the Antigravity CLI (`agy`) on macOS, in its
+terminal interface and as `agy acp` under an Agent Client Protocol client such
+as Orca, which loads the same hooks file. Other Antigravity surfaces may load
+it too; `notifai doctor` and a natural callback, not this file, show whether a
+surface loaded it.
 
 `ANTIGRAVITY_CONVERSATION_ID` supplies exact Source Context in `run_command`
-shells, so sends and questions name this conversation. A subagent's
-conversation routes no questions of its own: ask from the conversation the
-User started.
+shells, so sends and questions name this conversation.
+
+A subagent (`invoke_subagent`) starts with worker guidance: it sends nothing
+and reports a question, with its choices, to the conversation that started
+it. When its brief delegates asking, its `notifai ask` is registered for that
+conversation, and the answer continues that conversation.
 
 ## Questions and replies
 
@@ -29,10 +34,10 @@ continues this same conversation with the answer. The same happens after
 `notifai ask` once the turn ends. Act on the answer as its instruction says,
 acknowledging it first.
 
-While the hook holds the turn, Antigravity shows the conversation as working.
-A message the User types meanwhile queues until the wait ends. Esc ends the
-wait; the answer then arrives with the User's next prompt in this
-conversation. A long answer arrives as a `notifai replies <request_id> --json`
+While the hook holds the turn, Antigravity, or the client hosting `agy acp`,
+shows the conversation as working. A message the User types meanwhile queues
+until the wait ends. Esc, or stopping the turn in the client, ends the wait;
+the answer then arrives with the User's next prompt in this conversation. A long answer arrives as a `notifai replies <request_id> --json`
 instruction: read the complete result and run its `acknowledgement_command`
 before acting.
 
@@ -42,8 +47,11 @@ Antigravity.
 
 ## Question forms
 
-Antigravity's own question tool is not linked to Notifai: the User's devices
-never see it, so an away User cannot answer it. Ask with `notifai ask` instead.
+Antigravity's own question tool, `ask_question`, is not linked to Notifai:
+the User's devices never see it, so an away User cannot answer it. While
+Notifai is set up and Project Enablement does not exclude this Project, the
+hooks refuse the tool and say why. Ask with `notifai ask` instead, even when
+a client's instructions say to use `ask_question`.
 
 ## Session Notes and Answer Edits
 
@@ -52,10 +60,28 @@ and devices do not show whether its conversations are running.
 
 ## Command approval
 
-Antigravity decides in its own permission mode whether a shell command needs
-approval. If it asks before a Notifai command, the User decides there; an away
-User never sees that prompt. Notifai writes no Antigravity permission rules;
-never change them yourself.
+Outside `--dangerously-skip-permissions`, Antigravity checks each command
+against the permission rules in `~/.gemini/antigravity-cli/settings.json`.
+Without a rule, `default` mode asks before every Notifai command (in a client,
+as a permission request), and an away User never sees that prompt. A
+question, its wake-up and its acknowledgement are all commands. Readiness
+reports this as `antigravity-commands` once Antigravity is wired; it never
+blocks setup. Setup adds the rule when the User picks Antigravity among the
+agent apps to connect. Otherwise, on the User's yes:
+
+```bash
+notifai init --antigravity-commands --json
+```
+
+That adds `command(notifai)` to `permissions.allow` and leaves the rest of
+the file as it was; the User's own `ask` and `deny` rules still win.
+`notifai hooks uninstall --harness antigravity` removes it. Antigravity reads
+the file when `agy` starts: a running `agy` keeps asking until it restarts.
+Never edit Antigravity's permission rules yourself.
+
+In `auto` mode and with `--sandbox`, Antigravity first runs a command in its
+terminal sandbox, where a Notifai command fails. Run Notifai commands outside
+the sandbox.
 
 ## After a Notifai update
 

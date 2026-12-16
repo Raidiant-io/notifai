@@ -142,7 +142,7 @@ const ANTIGRAVITY_CAPABILITY: HarnessCapability = {
   stopContinuation: 'decision-block',
   deliveryRoutes: ['hook-continuation', 'hold-for-next-turn'],
   deliveryContract:
-    'the Stop hook holds the turn through the complete answer window and returns the answer as a `continue` decision in this same conversation; messages typed meanwhile queue behind it, and Esc ends the wait, after which the answer arrives with the next prompt',
+    'the Stop hook holds the turn through the complete answer window and returns the answer as a `continue` decision in this same conversation, in the terminal and under an `agy acp` client alike; messages typed meanwhile queue behind it, and Esc or stopping the turn ends the wait, after which the answer arrives with the next prompt; a subagent\'s question continues the conversation that started it',
 }
 
 export const HERMES_CLASSIC_CLI_QUESTION_CAPABILITY: HarnessCapability = {

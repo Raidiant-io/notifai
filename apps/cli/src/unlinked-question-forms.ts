@@ -1,5 +1,6 @@
-/** Unlinked form guidance and Grok's before-open question-card gate.
- * Codex's synchronous form is warned after it returns; Grok can deny first.
+/** Unlinked form guidance and the before-open question gates of Grok and
+ * Antigravity. Codex's synchronous form is warned after it returns; Grok and
+ * Antigravity can deny first.
  */
 import type { CommandDeps } from './commands-core.js'
 import { buildQuestions } from './commands-ask.js'
@@ -8,6 +9,7 @@ import { findOpenEqualQuestion } from './question-guard.js'
 import { withoutRecommendedSuffix } from './claude-question-bindings.js'
 import { loadConfig } from './config.js'
 import type { HookEnvelope, HookHarness } from './hook-types.js'
+import { ANTIGRAVITY_QUESTION_TOOL } from './antigravity-hooks.js'
 import { projectBinding, projectDisabled } from './project-enablement.js'
 
 const UNLINKED_FORMS: Partial<Record<HookHarness, readonly string[]>> = {
@@ -66,4 +68,42 @@ export function grokQuestionFormGate(
   }
   deps.io.out(JSON.stringify({ decision: 'deny', reason:
     "Notifai cannot carry Grok's question card to the User's devices. Register this question with notifai ask and ask it in the conversation; if it is already registered, do not ask it again." }))
+}
+
+/** Why Antigravity's own question tool is refused, for the conversation the User started. */
+export const ANTIGRAVITY_QUESTION_TOOL_REASON =
+  "Notifai cannot carry Antigravity's ask_question to the User's devices, so an away User would never see it. " +
+  'Ask with notifai ask instead, following the Notifai skill, and end your turn; the answer continues this conversation. ' +
+  'If this question is already registered, do not ask it again.'
+
+/** Why it is refused for a subagent: questions are its root conversation's to ask. */
+export const ANTIGRAVITY_SUBAGENT_QUESTION_TOOL_REASON =
+  "This is a subagent conversation, and Antigravity's ask_question here would bypass the User's devices. " +
+  'Do not ask the User yourself: report the question, with the choices you would offer, to the conversation that started you; it asks the User through Notifai. ' +
+  'Ask with notifai ask only if your brief explicitly delegates questions to you.'
+
+/**
+ * Refuse Antigravity's own `ask_question` before it opens, wherever Notifai
+ * would otherwise have carried the question to the User's devices: a
+ * signed-in machine, a Project the User has not disabled, question
+ * notifications on. Notifai cannot link the form. In the terminal it waits on
+ * screen with no hook running until someone answers there; over ACP it ends
+ * the turn without a Stop and only the client's next prompt answers it. A
+ * device answer can close neither (`native-question-forms.md`). Unlike Grok's
+ * gate, an equal registered question is refused too: opened beside it, an
+ * answer given there would leave the device question open and the next Stop
+ * waiting for it. True when the tool was refused.
+ */
+export function antigravityQuestionToolGate(
+  deps: Pick<CommandDeps, 'env' | 'store' | 'io'>, envelope: HookEnvelope, cwd: string,
+): boolean {
+  if (envelope.tool_name !== ANTIGRAVITY_QUESTION_TOOL) return false
+  const config = loadConfig({ cwd, env: deps.env, sessionId: envelope.session_id })
+  if (projectDisabled(projectBinding(cwd, deps.env, config.project.value)) || !config.ask_notifications.value) return false
+  if (deps.store.load() === null) return false
+  deps.io.out(JSON.stringify({
+    decision: 'deny',
+    reason: envelope.agent_id === undefined ? ANTIGRAVITY_QUESTION_TOOL_REASON : ANTIGRAVITY_SUBAGENT_QUESTION_TOOL_REASON,
+  }))
+  return true
 }

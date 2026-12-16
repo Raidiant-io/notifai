@@ -16,6 +16,7 @@ import { EXIT, authedClient, log, makeClient, type CommandDeps } from './command
 import type { ServiceIdentity } from './credentials.js'
 import { resolveAskingHarness } from './commands-harness-context.js'
 import { codexSubagentShell } from './codex-subagent.js'
+import { antigravitySubagentConversation, antigravitySubagentShell } from './antigravity-subagent.js'
 import { claudeAskingSubagent } from './claude-subagent.js'
 import {
   CODEX_FRESH_SESSION_USER_ACTION,
@@ -1350,17 +1351,18 @@ function askCommandOutcome(
     }
     if (state.harness !== active!.harness ||
         (active!.harness !== 'hermes' && state.last_prompt_at === undefined)) {
-      // A Codex subagent asks for its root (`codex-subagent.ts`). Where that
-      // root is not live and activated below this shell, or the process tree
-      // cannot be read (Windows), it stays refused; it cannot send a prompt
-      // of its own, so its parent asks instead.
-      if (active!.harness === 'codex' && codexSubagentShell(deps.env)) {
+      // A Codex or Antigravity subagent asks for its root (`codex-subagent.ts`,
+      // `antigravity-subagent.ts`). Where that root is not live and activated
+      // below this shell, or the process tree cannot be read, it stays
+      // refused; it cannot send a prompt of its own, so its parent asks instead.
+      if ((active!.harness === 'codex' && codexSubagentShell(deps.env)) ||
+          (active!.harness === 'antigravity' && antigravitySubagentShell(deps.env))) {
         return askFailure(
           deps,
           flags,
           'session_not_activated',
           'user_prompt_submit',
-          'This Codex subagent cannot ask the User: Notifai cannot place it inside a live, activated Agent Session that started it.',
+          `This ${active!.label} subagent cannot ask the User: Notifai cannot place it inside a live, activated Agent Session that started it.`,
           'give the question to your parent agent, which can ask it',
         )
       }
@@ -1432,7 +1434,7 @@ function askCommandOutcome(
   // The duplicate guard runs before any upload, so a repeat of an open question
   // costs no media round trip; registration repeats it under the session lock.
   const open = findOpenEqualQuestion(readSessionState(sessionId, deps.env), built.questions)
-  const rootKey = active!.harness === 'codex' ? active!.rootKey : undefined
+  const rootKey = active!.harness === 'codex' || active!.harness === 'antigravity' ? active!.rootKey : undefined
   // A subagent asks for its root Agent Session; the root is told which one
   // asked when the answer arrives (`claude-subagent.ts`, `codex-subagent.ts`).
   const asker = askingSubagent(deps, active!.harness, sessionId, rootKey, built)
@@ -1461,7 +1463,7 @@ function askCommandOutcome(
 function askingSubagent(deps: CommandDeps, harness: string, sessionId: string, rootKey: string | undefined,
   built: BuiltQuestions): QuestionAsker | undefined {
   if (rootKey !== undefined) {
-    const thread = deps.env['CODEX_THREAD_ID']
+    const thread = harness === 'antigravity' ? antigravitySubagentConversation(deps.env) : deps.env['CODEX_THREAD_ID']
     return thread === undefined || thread === '' ? undefined : { agent_id: thread.slice(0, 64) }
   }
   if (harness !== 'claude-code') return undefined

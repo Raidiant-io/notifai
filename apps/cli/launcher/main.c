@@ -442,6 +442,7 @@ static int hosted_turn_hook(int argc, char **argv) {
 #include "cursor-imported-hook.h"
 #include "grok-imported-hook.h"
 #include "hook-ingress.h"
+#include "antigravity-model-call.h"
 #include "power-watch.h"
 #include "reopen-guard.h"
 #include "codex-app-url.h"
@@ -554,6 +555,19 @@ int main(int argc, char **argv) {
     int retried = stable_entry && retrying && (!strcmp(retrying, "1") || !strcmp(retrying, "2"));
     if (!detached && !retried && session_child_requested(argc, argv))
         return session_child_main(argc, argv, launcher, executable);
+    /* Antigravity's later model calls need no runtime; any other outcome
+     * starts it below with the same input. */
+    if (!detached && !retried && antigravity_prompt_hook(argc, argv)) {
+        ingress_input input;
+        ingress_read_input(&input);
+        if (antigravity_quiet_model_call(&input)) { free(input.data); return 0; }
+        if (!ingress_replay_input(&input)) {
+            /* A hook never fails its harness. */
+            fprintf(stderr, "notifai: hook skipped: its input could not be handed to the runtime\n");
+            return 0;
+        }
+        free(input.data);
+    }
     /* A frequent hook of a quiet session is answered by the running hub; any
      * other outcome starts the runtime below with the same input. */
     if (!detached && !retried && stable_entry && ingress_requested(argc, argv)) {

@@ -5,6 +5,7 @@ import {
   type SourceContextHarness,
 } from './harnesses.js'
 import { codexSubagentRoot } from './codex-subagent.js'
+import { antigravitySubagentRoot } from './antigravity-subagent.js'
 import { readSessionIncarnation } from './hook-session-state.js'
 import { OPENCODE_2_SHELL_MARKER, recordedOpencodeHost, trustedOpencodeShellSession } from './opencode-shell-session.js'
 import { processAncestry, type AncestorProcess } from './process-ancestry.js'
@@ -310,11 +311,12 @@ export function resolveActiveHarness(
 
 /**
  * The Agent Session a question from this shell belongs to. As
- * `resolveActiveHarness`, except that a Codex subagent running inside its
- * root's live Codex process asks on the root's behalf (`codex-subagent.ts`):
- * its question registers there and its answer wakes the root, as a Claude Code
- * subagent's does. Only questions take the root's identity; everything else a
- * subagent runs keeps its own thread.
+ * `resolveActiveHarness`, except that a Codex or Antigravity subagent running
+ * inside its root's live process asks on the root's behalf
+ * (`codex-subagent.ts`, `antigravity-subagent.ts`): its question registers
+ * there and its answer reaches the root, as a Claude Code subagent's does.
+ * Only questions take the root's identity; everything else a subagent runs
+ * keeps its own thread or conversation.
  */
 export function resolveAskingHarness(
   env: NodeJS.ProcessEnv,
@@ -323,12 +325,16 @@ export function resolveAskingHarness(
   platform: NodeJS.Platform = process.platform,
 ): ActiveHarnessResolution {
   const resolved = resolveActiveHarness(env, cwd, now)
-  if (resolved.active?.harness !== 'codex' || resolved.contested.length > 0) return resolved
+  const active = resolved.active
+  const harness = active?.harness
+  if (active === null || (harness !== 'codex' && harness !== 'antigravity') || resolved.contested.length > 0) return resolved
+  // Only Codex's markers make `verifiedCandidates` read the tree; read it here for Antigravity's.
+  if (platform === process.platform && harness === 'antigravity') callerChain ??= processAncestry()
   const chain = platform === process.platform ? callerChain ?? null : processAncestry(process.pid, platform)
-  const root = codexSubagentRoot(env, chain)
+  const root = harness === 'codex' ? codexSubagentRoot(env, chain) : antigravitySubagentRoot(env, chain)
   return root === null
     ? resolved
-    : { active: { ...resolved.active, sessionId: root.rootSessionId, worker: true, rootKey: root.rootKey }, contested: [] }
+    : { active: { ...active, sessionId: root.rootSessionId, worker: true, rootKey: root.rootKey }, contested: [] }
 }
 
 /**

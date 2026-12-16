@@ -79,6 +79,7 @@ import { PROJECT_LAYER_REMOVED, takeRepositoryConfigNotice } from './repository-
 import { readLocalText } from './local-input.js'
 import { CLAUDE_COMMANDS_PROSE } from './claude-command-approval.js'
 import { CODEX_COMMANDS_PROSE } from './codex-command-rules.js'
+import { ANTIGRAVITY_COMMANDS_PROSE } from './antigravity-command-approval.js'
 
 /**
  * One source of truth for the version: the manifest npm actually published.
@@ -393,6 +394,8 @@ export function buildProgram(deps: CommandDeps, options: BuildProgramOptions = {
     .option('--no-claude-commands', 'leave Claude Code command approval as it is without being asked')
     .option('--codex-commands', `let Codex run ${CODEX_COMMANDS_PROSE} outside its sandbox without a permission prompt`)
     .option('--no-codex-commands', 'leave Codex command approval as it is without being asked')
+    .option('--antigravity-commands', `let Antigravity run ${ANTIGRAVITY_COMMANDS_PROSE} without a permission prompt`)
+    .option('--no-antigravity-commands', 'leave Antigravity command approval as it is without being asked')
     .action(
       async (opts: {
         apps?: string
@@ -408,6 +411,7 @@ export function buildProgram(deps: CommandDeps, options: BuildProgramOptions = {
         hooks?: boolean
         claudeCommands?: boolean
         codexCommands?: boolean
+        antigravityCommands?: boolean
       }) => {
         exit(await runners.init(deps, opts))
       },

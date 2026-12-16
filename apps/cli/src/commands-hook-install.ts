@@ -86,6 +86,7 @@ import { CLI_PACKAGE_NAME, cliPackageSpec } from './cli-contract.js'
 import { activeNpmCli } from './npm-invocation.js'
 import { removeClaudeCommandRules } from './claude-command-approval.js'
 import { codexCommandRulesFile, removeCodexCommandRules } from './codex-command-rules.js'
+import { antigravityCommandRulesFile, uninstallAntigravityCommandRule } from './antigravity-command-approval.js'
 import { cursorActivationRuleFile, installCursorActivationRule, removeCursorActivationRule } from './cursor-activation-rule.js'
 export interface HooksInstallFlags {
   /** Internal maintenance path: preserve host enablement and loaded owners. */
@@ -891,6 +892,10 @@ export function hooksUninstallCommand(deps: CommandDeps, flags: HooksInstallFlag
       if (outcome === 'removed') deps.io.out(`Removed the Notifai Antigravity hooks from ${file}`)
       else if (outcome === 'none') deps.io.out(`No Notifai hooks found in ${file}`)
       else deps.io.out(`Nothing to remove: ${file} does not exist.`)
+      // Only the one permission rule Notifai added; the User's own rules stay.
+      if (uninstallAntigravityCommandRule(deps.env, deps.hookPlatform)) {
+        deps.io.out(`Removed the Notifai Antigravity command rule from ${antigravityCommandRulesFile(deps.env, deps.hookPlatform)}`)
+      }
     } else if (harness === 'grok') {
       // Only the canonical file is ours. A User-created sibling may refer to
       // Notifai but is not an owned file; native uninstall reports the remaining

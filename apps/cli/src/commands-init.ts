@@ -73,6 +73,7 @@ import {
   installClaudeCommandRules,
 } from './claude-command-approval.js'
 import { CODEX_COMMANDS_STATE_ID, installCodexCommandRules } from './codex-command-rules.js'
+import { ANTIGRAVITY_COMMANDS_STATE_ID, installAntigravityCommandRule } from './antigravity-command-approval.js'
 import { packageVersion } from './release.js'
 import {
   HOOK_INSTALLABLE_HARNESSES,
@@ -154,6 +155,8 @@ export interface InitFlags {
   claudeCommands?: boolean
   /** Same tri-state, for the Codex rule that lets Notifai commands run outside its sandbox unprompted. */
   codexCommands?: boolean
+  /** Same tri-state, for the Antigravity rule that lets Notifai commands run unprompted. */
+  antigravityCommands?: boolean
   /**
    * The agent apps to connect: comma-separated ids, or `detected`. Hooks, the
    * skill (machine-wide) and command approval go into these without asking.
@@ -243,6 +246,16 @@ async function closeGap(
       return 'closed'
     } catch (err) {
       deps.io.err(`Could not write the Codex rules file: ${err instanceof Error ? err.message : String(err)}`)
+      return 'failed'
+    }
+  }
+
+  if (state.id === ANTIGRAVITY_COMMANDS_STATE_ID) {
+    try {
+      installAntigravityCommandRule(deps.env, deps.hookPlatform ?? process.platform)
+      return 'closed'
+    } catch (err) {
+      deps.io.err(`Could not update the Antigravity settings: ${err instanceof Error ? err.message : String(err)}`)
       return 'failed'
     }
   }
@@ -842,7 +855,7 @@ async function setupNotificationSentAt(client: ApiClient): Promise<string | null
 
 /** Closing a local gap cannot have changed the service, the keychain, or devices. */
 function refreshAfterClose(id: string): readonly ReadinessRefresh[] | undefined {
-  return id === 'project-enablement' || id === 'hooks' || id.startsWith('hooks-') || id === 'skill' || id === 'question-routing-settings' || id === 'claude-commands' || id === 'codex-commands'
+  return id === 'project-enablement' || id === 'hooks' || id.startsWith('hooks-') || id === 'skill' || id === 'question-routing-settings' || id === 'claude-commands' || id === 'codex-commands' || id === ANTIGRAVITY_COMMANDS_STATE_ID
     ? ['local']
     : undefined
 }
@@ -852,7 +865,7 @@ function isOffered(id: string): boolean {
   // Every other hook sub-state is a report line about routing, not an errand
   // with a yes/no question of its own; offering the hooks question for one of
   // them would ask about something the answer does not change.
-  return id === 'hooks' || id === 'skill' || id === 'claude-commands' || id === 'codex-commands'
+  return id === 'hooks' || id === 'skill' || id === 'claude-commands' || id === 'codex-commands' || id === ANTIGRAVITY_COMMANDS_STATE_ID
 }
 
 function explicitChoice(state: ReadinessState, flags: InitFlags): boolean | undefined {
@@ -860,7 +873,8 @@ function explicitChoice(state: ReadinessState, flags: InitFlags): boolean | unde
     : state.id === 'skill' ? flags.skills
       : state.id === 'claude-commands' ? flags.claudeCommands
         : state.id === 'codex-commands' ? flags.codexCommands
-          : undefined
+          : state.id === ANTIGRAVITY_COMMANDS_STATE_ID ? flags.antigravityCommands
+            : undefined
 }
 
 /** Whether an optional gap should be closed, given flags and who is watching. */
@@ -885,7 +899,9 @@ function wantsOptional(deps: CommandDeps, state: ReadinessState, flags: InitFlag
         ? 'Let Claude Code run Notifai\'s own commands without asking each time? Otherwise a question can wait at a permission prompt while you are away.'
         : state.id === 'codex-commands'
           ? 'Let Codex run Notifai\'s own commands outside its sandbox without asking each time? Otherwise a question can wait at a permission prompt while you are away.'
-          : 'Give your agents the Notifai skill, which tells them when and how to notify you?'
+          : state.id === ANTIGRAVITY_COMMANDS_STATE_ID
+            ? 'Let Antigravity run Notifai\'s own commands without asking each time? Otherwise a question can wait at a permission prompt while you are away.'
+            : 'Give your agents the Notifai skill, which tells them when and how to notify you?'
   return deps.io.confirm(question, true)
 }
 
@@ -1021,7 +1037,7 @@ export async function initCommand(deps: CommandDeps, flags: InitFlags): Promise<
   // per-piece flags keeps the behavior those flags always had.
   const installed = installedApps(deps)
   const legacyChoice = flags.hooks !== undefined || flags.skills !== undefined || flags.claudeCommands !== undefined ||
-    flags.codexCommands !== undefined || flags.skillsHarness !== undefined || flags.skillsScope !== undefined
+    flags.codexCommands !== undefined || flags.antigravityCommands !== undefined || flags.skillsHarness !== undefined || flags.skillsScope !== undefined
   let askApps = false
   // Keep the previous choice, including none; only newly detected apps reopen it.
   let answered = apps !== null && (skipped.length === 0 || apps.length > 0)
@@ -1057,6 +1073,7 @@ export async function initCommand(deps: CommandDeps, flags: InitFlags): Promise<
     resolved.hooks = flags.hooks ?? apps.length > 0
     resolved.claudeCommands = flags.claudeCommands ?? apps.includes('claude-code')
     resolved.codexCommands = flags.codexCommands ?? apps.includes('codex')
+    resolved.antigravityCommands = flags.antigravityCommands ?? apps.includes('antigravity')
     if (flags.skills === undefined) {
       resolved.skills = apps.length > 0
       const inventory = skillInventory(workingDeps)
@@ -1116,7 +1133,7 @@ export async function initCommand(deps: CommandDeps, flags: InitFlags): Promise<
   const deadline = startedAt + (waitMs ?? 0)
 
   /** The local pieces for the chosen apps, before anything that needs the User. */
-  const LOCAL_SETUP = new Set(['hooks', 'skill', CLAUDE_COMMANDS_STATE_ID, CODEX_COMMANDS_STATE_ID])
+  const LOCAL_SETUP = new Set(['hooks', 'skill', CLAUDE_COMMANDS_STATE_ID, CODEX_COMMANDS_STATE_ID, ANTIGRAVITY_COMMANDS_STATE_ID])
   if (apps !== null) {
     for (;;) {
       const state = readiness.states.find((candidate) => LOCAL_SETUP.has(candidate.id) &&
@@ -1490,7 +1507,8 @@ function doneFacts(readiness: Readiness, apps: readonly HookInstallableHarness[]
     codexSurface: codexSurface(deps.env),
     codexPlace: codexApprovalPlace(deps.env, deps.hookPlatform),
     commandApps: apps.filter((app) => (app === 'claude-code' && status(CLAUDE_COMMANDS_STATE_ID) === 'ready') ||
-      (app === 'codex' && status(CODEX_COMMANDS_STATE_ID) === 'ready')),
+      (app === 'codex' && status(CODEX_COMMANDS_STATE_ID) === 'ready') ||
+      (app === 'antigravity' && status(ANTIGRAVITY_COMMANDS_STATE_ID) === 'ready')),
     mac: (deps.hookPlatform ?? process.platform) === 'darwin' && !(deps.macAppInstalled ?? macAppInstalled(deps.env)),
   }
 }

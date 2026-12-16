@@ -45,6 +45,7 @@ import { codexAttachResultFor, hostBinaryIdentity, type CodexAttachCanaryResult 
 import { CODEX_ATTACH_CHECKS } from './codex-attach-canary.js'
 import { codexHostKind } from './codex-session-end.js'
 import { assessCodexCommandRules } from './codex-command-rules.js'
+import { antigravityCommandReadiness, antigravityCommandRuleInstalled, antigravityCommandRulesFile } from './antigravity-command-approval.js'
 import { openclawGatewayReady } from './openclaw-gateway-readiness.js'
 import { opencodePluginLine, opencodePluginLineFault, opencodeSupport, opencodeVersionFor } from './opencode-version.js'
 import {
@@ -638,6 +639,7 @@ export async function assessReadiness(
           ...hookStates(deps, await doctorCodexTrust(deps)),
           ...await codexSharedServerStates(deps),
           ...await codexCommandStates(deps),
+          ...antigravityCommandStates(deps),
           await skillReadiness(deps, options.skillScope, options.skillHarnesses),
           reused.devices,
           reused.proof,
@@ -732,6 +734,7 @@ export async function assessReadiness(
   states.push(...hookStates(deps, await doctorCodexTrust(deps)))
   states.push(...await codexSharedServerStates(deps))
   states.push(...await codexCommandStates(deps))
+  states.push(...antigravityCommandStates(deps))
   states.push(await skillReadiness(deps, options.skillScope, options.skillHarnesses))
 
   if (!credential || !reachable) {
@@ -1209,6 +1212,18 @@ async function codexCommandStates(deps: CommandDeps): Promise<ReadinessState[]> 
     ...(deps.codexRuleCheck === undefined ? {} : { check: deps.codexRuleCheck }),
     sessionStartedAt: session?.start.wall ?? null,
   })]
+}
+
+/**
+ * Whether Antigravity may run every Notifai command without a permission
+ * prompt (`antigravity-command-approval.ts`). Reported only once Antigravity is
+ * wired, and never a blocker: `--dangerously-skip-permissions` needs no rule,
+ * and hooks work without it.
+ */
+function antigravityCommandStates(deps: CommandDeps): ReadinessState[] {
+  if (!findInstallations(deps.env, deps.hookAdapterHome, deps.hookPlatform).some(item => item.harness === 'antigravity')) return []
+  const platform = deps.hookPlatform ?? process.platform
+  return [antigravityCommandReadiness(antigravityCommandRuleInstalled(deps.env, platform), antigravityCommandRulesFile(deps.env, platform))]
 }
 
 type CodexTrust = (installations: Installation[], env: NodeJS.ProcessEnv) => CodexTrustFinding[]

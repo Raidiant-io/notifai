@@ -1,5 +1,5 @@
 {
-  "current": "0c46a8c394ef3bf10f40baa21b6e331c9bd4f7a6ffd1b3d83df98be645c9b927",
+  "current": "b29e034559527de1d95be52b90ec721a4b333a90d231b269b4599afcceced74b",
   "releases": [
     {
       "digest": "3e47b01bc6bbfb43e910c660b9964fab6459d75148c3c02dcbcd0be64cfb2963",
@@ -512,6 +512,10 @@
     {
       "digest": "0c46a8c394ef3bf10f40baa21b6e331c9bd4f7a6ffd1b3d83df98be645c9b927",
       "note": "On macOS and Linux, a local image, video, Body or form file in a busy folder such as Downloads or /tmp is no longer refused as \"changed while its path was being checked\" because other files came and went beside it. A folder on its path swapped to a link around the check is still refused."
+    },
+    {
+      "digest": "b29e034559527de1d95be52b90ec721a4b333a90d231b269b4599afcceced74b",
+      "note": "Antigravity: Notifai works the same in `agy acp` clients such as Orca. Antigravity's own ask_question form is refused with a pointer to `notifai ask`, because Notifai cannot answer it from the User's devices. A subagent conversation gets worker guidance, and its `notifai ask` reaches the User through the conversation that started it. `notifai init --antigravity-commands` lets Antigravity run Notifai's commands without asking. Later model calls of a turn no longer start the Notifai runtime."
     }
   ]
 }

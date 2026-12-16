@@ -23,6 +23,18 @@
  *   with the reason as a system message; the next Stop reports
  *   `continuationActive`. Messages typed meanwhile queue behind the hook; Esc
  *   kills it.
+ * - `agy acp` (the Agent Client Protocol server Orca runs, 1.5.32) runs the
+ *   same hooks from the same global file: SessionStart with the first prompt,
+ *   PreInvocation, Stop held while the client's `session/prompt` stays open,
+ *   and `session/cancel` kills a held hook as Esc does.
+ * - A subagent is a child conversation in the same `agy` process: its hooks
+ *   carry its own `conversationId` and the root's `rootConversationId`, and
+ *   its `run_command` shells carry both (`ANTIGRAVITY_CONVERSATION_ID`,
+ *   `ANTIGRAVITY_ROOT_CONVERSATION_ID`).
+ * - `ask_question`, Antigravity's own question tool, reaches PreToolUse as
+ *   `toolCall {name, args: {questions: [{question, options,
+ *   is_multi_select}]}}`, and a `{"decision":"deny","reason":...}` reaches the
+ *   model as the tool's error in the terminal and over ACP alike.
  */
 import { applyEdits, modify, parse, printParseErrorCode, type ParseError } from 'jsonc-parser'
 import type { HookEnvelope } from './hook-types.js'
@@ -35,7 +47,19 @@ export const ANTIGRAVITY_EVENTS = [
   ['SessionStart', 'session-start'],
   ['PreInvocation', 'user-prompt-submit'],
   ['Stop', 'stop'],
+  ['PreToolUse', 'pre-tool-use'],
 ] as const
+
+/**
+ * Antigravity's own question tool. Notifai cannot link it (see
+ * `docs/architecture/native-question-forms.md`): its PreToolUse handler, the
+ * only tool hook Notifai installs, matches exactly this tool and refuses it
+ * with the `notifai ask` remedy, so no question bypasses the User's devices.
+ */
+export const ANTIGRAVITY_QUESTION_TOOL = 'ask_question'
+
+/** Events whose handlers Antigravity groups under a tool `matcher`. */
+const TOOL_EVENTS: ReadonlySet<string> = new Set(['PreToolUse', 'PostToolUse'])
 
 export interface AntigravityHookHandler {
   type: 'command'
@@ -44,8 +68,22 @@ export interface AntigravityHookHandler {
   timeout?: number
 }
 
-/** Notifai's value under `notifai`: flat handler lists per event. */
-export type AntigravityHookSpec = Record<string, AntigravityHookHandler[]>
+/** A tool event's handlers, grouped under the tool-name regex they run for. */
+export interface AntigravityHookGroup {
+  matcher: string
+  hooks: AntigravityHookHandler[]
+}
+
+/**
+ * Notifai's value under `notifai`: flat handler lists for lifecycle events,
+ * matcher groups for tool events.
+ */
+export type AntigravityHookSpec = Record<string, AntigravityHookHandler[] | AntigravityHookGroup[]>
+
+/** Whether Antigravity groups this native event's handlers under a matcher. */
+export function antigravityToolEvent(event: string): boolean {
+  return TOOL_EVENTS.has(event)
+}
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -89,8 +127,11 @@ export function editAntigravityHooks(source: string, spec: AntigravityHookSpec |
 /** One installed Notifai handler, located by its native event. */
 export interface AntigravityLocatedHandler {
   event: string
+  /** The matcher group's index for a tool event; 0 for a flat list. */
+  groupIndex: number
   handlerIndex: number
   command: string
+  matcher?: string
   timeout?: number
 }
 
@@ -102,14 +143,25 @@ export function antigravityNotifaiHandlers(document: Record<string, unknown>): {
   const spec = document[ANTIGRAVITY_HOOK_NAME]
   if (!isObject(spec)) return { handlers: [], disabled: false }
   const handlers: AntigravityLocatedHandler[] = []
-  for (const [event, list] of Object.entries(spec)) {
-    if (!Array.isArray(list)) continue
+  const locate = (event: string, list: unknown[], groupIndex: number, matcher?: string): void => {
     list.forEach((handler: unknown, handlerIndex) => {
       if (!isObject(handler) || typeof handler['command'] !== 'string') return
       handlers.push({
-        event, handlerIndex, command: handler['command'],
+        event, groupIndex, handlerIndex, command: handler['command'],
+        ...(matcher === undefined ? {} : { matcher }),
         ...(typeof handler['timeout'] === 'number' ? { timeout: handler['timeout'] } : {}),
       })
+    })
+  }
+  for (const [event, list] of Object.entries(spec)) {
+    if (!Array.isArray(list)) continue
+    if (!TOOL_EVENTS.has(event)) {
+      locate(event, list, 0)
+      continue
+    }
+    list.forEach((group: unknown, groupIndex) => {
+      if (!isObject(group) || !Array.isArray(group['hooks'])) return
+      locate(event, group['hooks'], groupIndex, typeof group['matcher'] === 'string' ? group['matcher'] : undefined)
     })
   }
   return { handlers, disabled: spec['enabled'] === false }
@@ -126,20 +178,26 @@ const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() !== '' ? value : undefined
 
 /**
- * Antigravity's camelCase payload in the envelope every handler reads.
+ * Antigravity's camelCase payload in the envelope every handler reads, and
+ * the Notifai event it is.
  *
- * The conversation is the Agent Session. A child conversation (another
- * `rootConversationId`) reports to its parent and is never routed. The prompt
+ * The conversation is the Agent Session. A child conversation (a subagent:
+ * another `rootConversationId`) is a worker of its root, never an Agent
+ * Session of its own: its start is the root's `subagent-start`, which teaches
+ * worker ownership, and its question-tool call is the root's, refused with a
+ * worker's remedy. Its prompt and Stop callbacks own nothing and are skipped,
+ * so a subagent neither activates, holds nor continues anything. The prompt
  * hook acts only on the first model call of a User turn, and Stop only on an
  * ordinary turn end: a cancelled, failed or capped turn cannot continue.
  */
 export function antigravityHookEnvelope(event: string, input: HookEnvelope):
-  { envelope: HookEnvelope } | { skip: AntigravitySkip } {
+  { envelope: HookEnvelope; event: string } | { skip: AntigravitySkip } {
   const native = input as HookEnvelope & Record<string, unknown>
-  const sessionId = text(native['conversationId'])
-  if (sessionId === undefined) return { skip: 'antigravity-session-identity-unavailable' }
+  const conversationId = text(native['conversationId'])
+  if (conversationId === undefined) return { skip: 'antigravity-session-identity-unavailable' }
   const root = text(native['rootConversationId'])
-  if (root !== undefined && root !== sessionId) return { skip: 'antigravity-child-conversation' }
+  const child = root !== undefined && root !== conversationId
+  if (child && event !== 'session-start' && event !== 'pre-tool-use') return { skip: 'antigravity-child-conversation' }
   if (event === 'user-prompt-submit' && native['invocationNum'] !== 0) return { skip: 'antigravity-continuation-model-call' }
   if (event === 'stop' && native['terminationReason'] !== 'NO_TOOL_CALL') return { skip: 'antigravity-stop-cannot-continue' }
   const workspaces = Array.isArray(native['workspacePaths']) ? native['workspacePaths'] : []
@@ -147,15 +205,22 @@ export function antigravityHookEnvelope(event: string, input: HookEnvelope):
   const prompt = text(native['lastUserInput'])
   const transcript = text(native['transcriptPath'])
   const hookEventName = text(native['hookEventName'])
+  const toolCall = isObject(native['toolCall']) ? native['toolCall'] : undefined
+  const toolName = toolCall === undefined ? undefined : text(toolCall['name'])
+  const toolUseId = toolCall === undefined ? undefined : text(toolCall['id'])
   return {
+    event: child && event === 'session-start' ? 'subagent-start' : event,
     envelope: {
       ...input,
-      session_id: sessionId,
+      session_id: child ? root : conversationId,
+      ...(child ? { agent_id: conversationId } : {}),
       ...(cwd === undefined ? {} : { cwd }),
-      ...(hookEventName === undefined ? {} : { hook_event_name: hookEventName }),
+      ...(hookEventName === undefined ? {} : { hook_event_name: child && event === 'session-start' ? 'SubagentStart' : hookEventName }),
       ...(event === 'user-prompt-submit' && prompt !== undefined ? { prompt } : {}),
       ...(transcript === undefined ? {} : { transcript_path: transcript }),
       ...(event === 'stop' ? { stop_hook_active: native['continuationActive'] === true } : {}),
+      ...(event === 'pre-tool-use' && toolName !== undefined ? { tool_name: toolName, tool_input: toolCall!['args'] } : {}),
+      ...(event === 'pre-tool-use' && toolUseId !== undefined ? { tool_use_id: toolUseId } : {}),
     },
   }
 }
@@ -164,9 +229,11 @@ export function antigravityHookEnvelope(event: string, input: HookEnvelope):
  * Re-encode one handler's output for Antigravity's strict schema.
  *
  * Notifai's lifecycle writes one canonical document: `additionalContext` for
- * the model, or a Stop `decision: block`. Antigravity takes an injected
- * system message, and `decision: continue` to re-enter the loop. Anything
- * else would void the whole output, so it is dropped.
+ * the model, a Stop `decision: block`, or a PreToolUse `decision: deny`.
+ * Antigravity takes an injected system message, `decision: continue` to
+ * re-enter the loop, and the same `deny` with its reason. Anything else would
+ * void the whole output, so it is dropped: a PreToolUse with no output runs
+ * the tool under Antigravity's own permission mode.
  */
 export function antigravityHookOutput(event: string, line: string): string | undefined {
   let value: unknown
@@ -178,7 +245,13 @@ export function antigravityHookOutput(event: string, line: string): string | und
       ? JSON.stringify({ decision: 'continue', reason })
       : undefined
   }
-  if (event !== 'session-start' && event !== 'user-prompt-submit') return undefined
+  if (event === 'pre-tool-use') {
+    const reason = text(value['reason'])
+    return value['decision'] === 'deny' && reason !== undefined
+      ? JSON.stringify({ decision: 'deny', reason })
+      : undefined
+  }
+  if (event !== 'session-start' && event !== 'subagent-start' && event !== 'user-prompt-submit') return undefined
   const specific = value['hookSpecificOutput']
   const context = isObject(specific) ? text(specific['additionalContext']) : undefined
   return context === undefined ? undefined

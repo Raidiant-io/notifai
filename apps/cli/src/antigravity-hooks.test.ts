@@ -19,6 +19,8 @@ import { questionRoutingCapability } from './harnesses.js'
 import { requiredHookEvents } from './hook-events.js'
 import { buildAntigravityHookSpec, findInstallations, handlerEvent, QUESTION_STOP_TIMEOUT_SECONDS } from './install-hooks.js'
 import { enableProject, projectBinding } from './project-enablement.js'
+import { WORKER_ACTIVATION_CONTEXT } from './session-activation.js'
+import { ANTIGRAVITY_QUESTION_TOOL_REASON, ANTIGRAVITY_SUBAGENT_QUESTION_TOOL_REASON } from './unlinked-question-forms.js'
 
 /** Another tool's hook, as it sits in a real shared global file. */
 const FOREIGN = `{
@@ -85,16 +87,22 @@ describe('Antigravity hooks.json', () => {
     expect(() => editAntigravityHooks('[]', {})).toThrow(/not a JSON object/)
   })
 
-  it('declares the prompt hook, a full-window held Stop and the activation start', () => {
+  it('declares the prompt hook, a full-window held Stop, the activation start and the question-tool gate', () => {
     const spec = buildAntigravityHookSpec({ adapterPath: '/home/u/.notifai/bin/hook-adapter', harness: 'antigravity', platform: 'darwin' })
-    expect(Object.keys(spec)).toEqual(['SessionStart', 'PreInvocation', 'Stop'])
-    expect(Object.values(spec).map((handlers) => handlerEvent(handlers[0]!.command))).toEqual(['session-start', 'user-prompt-submit', 'stop'])
-    for (const [handler] of Object.values(spec)) {
-      expect(Object.keys(handler!).sort()).toEqual(['command', 'timeout', 'type'])
-      expect(handler!.command).toMatch(/--owner notifai --harness antigravity --integration-revision [a-f0-9]{64}$/)
+    expect(Object.keys(spec)).toEqual(['SessionStart', 'PreInvocation', 'Stop', 'PreToolUse'])
+    const handlers = Object.values(spec).map((list) => {
+      const first = list[0]!
+      return 'hooks' in first ? first.hooks[0]! : first
+    })
+    expect(handlers.map((handler) => handlerEvent(handler.command))).toEqual(['session-start', 'user-prompt-submit', 'stop', 'pre-tool-use'])
+    for (const handler of handlers) {
+      expect(Object.keys(handler).sort()).toEqual(['command', 'timeout', 'type'])
+      expect(handler.command).toMatch(/--owner notifai --harness antigravity --integration-revision [a-f0-9]{64}$/)
     }
-    expect(spec['Stop']![0]!.timeout).toBe(QUESTION_STOP_TIMEOUT_SECONDS)
-    expect(requiredHookEvents('antigravity')).toEqual(['session-start', 'user-prompt-submit', 'stop'])
+    // Only Antigravity's own question tool reaches Notifai's PreToolUse.
+    expect(spec['PreToolUse']).toEqual([{ matcher: '^ask_question$', hooks: [handlers[3]] }])
+    expect(handlers[2]!.timeout).toBe(QUESTION_STOP_TIMEOUT_SECONDS)
+    expect(requiredHookEvents('antigravity')).toEqual(['session-start', 'user-prompt-submit', 'stop', 'pre-tool-use'])
     expect(questionRoutingCapability('antigravity').stopContinuation).toBe('decision-block')
   })
 
@@ -108,7 +116,8 @@ describe('Antigravity hooks.json', () => {
     expect(installations).toHaveLength(1)
     expect(installations[0]!.problems ?? []).toEqual([])
     expect(stopShapeProblems(installations[0]!)).toEqual([])
-    expect(installations[0]!.handlers.map((handler) => handler.event)).toEqual(['SessionStart', 'PreInvocation', 'Stop'])
+    expect(installations[0]!.handlers.map((handler) => handler.event)).toEqual(['SessionStart', 'PreInvocation', 'Stop', 'PreToolUse'])
+    expect(installations[0]!.handlers[3]).toMatchObject({ matcher: '^ask_question$', groupIndex: 0, handlerIndex: 0 })
 
     // A second install changes nothing.
     const once = readFileSync(f.file, 'utf8')
@@ -135,14 +144,35 @@ describe('Antigravity callbacks', () => {
 
   it('maps the conversation to the Agent Session and acts only where Antigravity can take the output', () => {
     expect(antigravityHookEnvelope('user-prompt-submit', { ...base, invocationNum: 0 } as never)).toEqual({
+      event: 'user-prompt-submit',
       envelope: expect.objectContaining({ session_id: 'c-1', cwd: '/work', prompt: 'Fix it', transcript_path: '/t.jsonl' }),
     })
     expect(antigravityHookEnvelope('user-prompt-submit', { ...base, invocationNum: 1 } as never)).toEqual({ skip: 'antigravity-continuation-model-call' })
     expect(antigravityHookEnvelope('stop', { ...base, terminationReason: 'NO_TOOL_CALL', continuationActive: true } as never))
-      .toEqual({ envelope: expect.objectContaining({ session_id: 'c-1', stop_hook_active: true }) })
+      .toEqual({ event: 'stop', envelope: expect.objectContaining({ session_id: 'c-1', stop_hook_active: true }) })
     expect(antigravityHookEnvelope('stop', { ...base, terminationReason: 'USER_CANCELED' } as never)).toEqual({ skip: 'antigravity-stop-cannot-continue' })
-    expect(antigravityHookEnvelope('session-start', { ...base, rootConversationId: 'parent' } as never)).toEqual({ skip: 'antigravity-child-conversation' })
     expect(antigravityHookEnvelope('session-start', { cwd: '/work' } as never)).toEqual({ skip: 'antigravity-session-identity-unavailable' })
+    const toolCall = { id: 'call_1', name: 'ask_question', args: { questions: [{ question: 'Tea?', options: ['Tea', 'Coffee'], is_multi_select: false }] } }
+    expect(antigravityHookEnvelope('pre-tool-use', { ...base, toolCall } as never)).toEqual({
+      event: 'pre-tool-use',
+      envelope: expect.objectContaining({ session_id: 'c-1', tool_name: 'ask_question', tool_input: toolCall.args, tool_use_id: 'call_1' }),
+    })
+  })
+
+  it('treats a subagent conversation as a worker of its root that owns no lifecycle', () => {
+    const child = { ...base, conversationId: 'child', rootConversationId: 'c-1' }
+    // Its start teaches worker ownership under the root; nothing activates.
+    const started = antigravityHookEnvelope('session-start', { ...child, hookEventName: 'SessionStart' } as never)
+    expect(started).toEqual({
+      event: 'subagent-start',
+      envelope: expect.objectContaining({ session_id: 'c-1', agent_id: 'child', hook_event_name: 'SubagentStart' }),
+    })
+    // Its question tool is gated as the root's worker.
+    expect(antigravityHookEnvelope('pre-tool-use', { ...child, toolCall: { name: 'ask_question', args: {} } } as never))
+      .toEqual({ event: 'pre-tool-use', envelope: expect.objectContaining({ session_id: 'c-1', agent_id: 'child', tool_name: 'ask_question' }) })
+    // It neither holds nor continues anything.
+    expect(antigravityHookEnvelope('user-prompt-submit', { ...child, invocationNum: 0 } as never)).toEqual({ skip: 'antigravity-child-conversation' })
+    expect(antigravityHookEnvelope('stop', { ...child, terminationReason: 'NO_TOOL_CALL' } as never)).toEqual({ skip: 'antigravity-child-conversation' })
   })
 
   it('re-encodes canonical output for its strict schema', () => {
@@ -153,6 +183,13 @@ describe('Antigravity callbacks', () => {
       .toEqual({ injectSteps: [{ systemMessage: { systemMessage: 'guidance' } }] })
     expect(antigravityHookOutput('stop', context)).toBeUndefined()
     expect(antigravityHookOutput('session-start', 'plain text')).toBeUndefined()
+    expect(JSON.parse(antigravityHookOutput('subagent-start', context)!))
+      .toEqual({ injectSteps: [{ systemMessage: { systemMessage: 'guidance' } }] })
+    expect(JSON.parse(antigravityHookOutput('pre-tool-use', JSON.stringify({ decision: 'deny', reason: 'use notifai ask' }))!))
+      .toEqual({ decision: 'deny', reason: 'use notifai ask' })
+    // Anything else a PreToolUse prints would void the output; no output runs the tool.
+    expect(antigravityHookOutput('pre-tool-use', context)).toBeUndefined()
+    expect(antigravityHookOutput('pre-tool-use', JSON.stringify({ decision: 'allow' }))).toBeUndefined()
   })
 
   it('names the exact conversation in Source Context', () => {
@@ -173,5 +210,44 @@ describe('Antigravity callbacks', () => {
     const output = JSON.parse(f.out[0]!)
     expect(Object.keys(output)).toEqual(['injectSteps'])
     expect(output.injectSteps[0].systemMessage.systemMessage).toContain('Notifai is enabled for this Project.')
+  })
+
+  it('starts a subagent with worker context and never activates the root from it', async () => {
+    const f = fixture()
+    execFileSync('git', ['init', '-q'], { cwd: f.root })
+    enableProject(projectBinding(f.root, f.deps.env)!)
+    const code = await hookRunCommand(f.deps, 'session-start', async () => JSON.stringify({
+      ...base, conversationId: 'child', cwd: f.root, workspacePaths: [f.root], hookEventName: 'SessionStart',
+    }), 'antigravity')
+    expect(code).toBe(EXIT.ok)
+    expect(f.out.map((line) => JSON.parse(line))).toEqual([
+      { injectSteps: [{ systemMessage: { systemMessage: WORKER_ACTIVATION_CONTEXT } }] },
+    ])
+    expect(existsSync(path.join(f.home, '.local', 'state', 'notifai', 'sessions'))).toBe(false)
+  })
+
+  it('refuses its own question tool with the notifai ask remedy, as the root or as a subagent', async () => {
+    const f = fixture()
+    execFileSync('git', ['init', '-q'], { cwd: f.root })
+    const signedIn = { ...f.deps, store: { ...f.deps.store, load: () => ({}) as never } }
+    const call = (conversationId: string, name: string) => hookRunCommand(signedIn, 'pre-tool-use', async () => JSON.stringify({
+      ...base, conversationId, cwd: f.root, workspacePaths: [f.root], hookEventName: 'PreToolUse',
+      toolCall: { id: 'call_1', name, args: { questions: [{ question: 'Tea or coffee?', options: ['Tea', 'Coffee'] }] } },
+    }), 'antigravity')
+    expect(await call('c-1', 'ask_question')).toBe(EXIT.ok)
+    expect(await call('child', 'ask_question')).toBe(EXIT.ok)
+    expect(await call('c-1', 'run_command')).toBe(EXIT.ok)
+    expect(f.out.map((line) => JSON.parse(line))).toEqual([
+      { decision: 'deny', reason: ANTIGRAVITY_QUESTION_TOOL_REASON },
+      { decision: 'deny', reason: ANTIGRAVITY_SUBAGENT_QUESTION_TOOL_REASON },
+    ])
+    expect(ANTIGRAVITY_QUESTION_TOOL_REASON).toMatch(/notifai ask/)
+    // Signed out, nothing would reach a device anyway: the form stays Antigravity's.
+    f.out.length = 0
+    const signedOut = { ...f.deps, store: { ...f.deps.store, load: () => null } }
+    await hookRunCommand(signedOut, 'pre-tool-use', async () => JSON.stringify({
+      ...base, cwd: f.root, toolCall: { name: 'ask_question', args: {} },
+    }), 'antigravity')
+    expect(f.out).toEqual([])
   })
 })

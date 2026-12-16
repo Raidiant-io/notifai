@@ -39,7 +39,9 @@ import {
 import { HOOK_INSTALLABLE_HARNESSES, type HookInstallableHarness } from './harnesses.js'
 import {
   ANTIGRAVITY_EVENTS,
+  ANTIGRAVITY_QUESTION_TOOL,
   antigravityNotifaiHandlers,
+  antigravityToolEvent,
   parseAntigravityHooks,
   type AntigravityHookSpec,
 } from './antigravity-hooks.js'
@@ -527,18 +529,22 @@ interface CursorSettingsDocument {
  * Notifai's value under the `notifai` key of Antigravity's shared
  * `hooks.json`: flat handler lists for SessionStart (activation),
  * PreInvocation (the prompt hook; it acts only on a turn's first model call)
- * and Stop (held through the complete answer window).
+ * and Stop (held through the complete answer window), and one PreToolUse
+ * group matching only Antigravity's own question tool, which it refuses.
  */
 export function buildAntigravityHookSpec(options: BuildOptions): AntigravityHookSpec {
   const commandOptions = commandOptionsFrom(options)
   const spec: AntigravityHookSpec = Object.create(null)
   for (const [document, event] of ANTIGRAVITY_EVENTS) {
     const row = HOOK_EVENT_TABLE.find((candidate) => candidate.notifai === event)!
-    spec[document] = [{
-      type: 'command',
+    const handler = {
+      type: 'command' as const,
       command: hookCommand(options.adapterPath, event, 'antigravity', commandOptions),
       timeout: event === 'stop' ? QUESTION_STOP_TIMEOUT_SECONDS : row.timeoutSeconds,
-    }]
+    }
+    spec[document] = antigravityToolEvent(document)
+      ? [{ matcher: `^${ANTIGRAVITY_QUESTION_TOOL}$`, hooks: [handler] }]
+      : [handler]
   }
   return stampHookDefinition(spec, options.integrationScope ?? '', options.integrationRevision)
 }
@@ -2143,7 +2149,6 @@ function collectInstallations(
       }
       const handlers: InstalledHandler[] = located.handlers
         .filter((handler) => isNotifaiCommand(handler.command))
-        .map((handler) => ({ ...handler, groupIndex: 0 }))
       if (handlers.length > 0) {
         const problems = [
           ...harnessMarkerProblems(harness, handlers, adapterHome, commandOptions),
