@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [14.9.1](https://github.com/Raidiant-io/notifai/compare/v14.9.0...v14.9.1) (2026-12-16)
+
+### Bug Fixes
+
+* On macOS and Linux, an image, video or file attached from a busy folder such as Downloads or `/tmp` is no longer refused as "changed while its path was being checked". Another app adding or removing files in the same folder no longer counts as a change.
+
 ## [14.9.0](https://github.com/Raidiant-io/notifai/compare/v14.8.0...v14.9.0) (2026-12-15)
 
 ### Features
