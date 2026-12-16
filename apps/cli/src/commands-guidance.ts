@@ -17,7 +17,7 @@ import { loadConfig } from './config.js'
 import { rootGuidanceDigest, requestGuidanceContext } from './session-activation.js'
 import { shippedSkillSourceRoot, verifySkillBundle } from './skill-integrity.js'
 import { markerSafe } from './guidance-render.js'
-import { conversationToken, guidanceChangedNotice, guidanceRead, installedSkill, pendingGuidanceChanges } from './guidance-currency.js'
+import { conversationToken, guidanceChangedNotice, guidanceRead, installedSkill, pendingGuidanceChanges, skillReaderFromShell } from './guidance-currency.js'
 import { commandGuidanceChanges, commandGuidanceOwner, prepareCommandGuidanceRead, recordCommandGuidanceRead } from './command-guidance.js'
 
 // ---------------------------------------------------------------------------
@@ -50,8 +50,8 @@ export function guidanceCheckCommand(deps: CommandDeps, seen?: string): number {
   const changed = guidanceRead(`conversation/${token}`, deps.env) !== digest
   // A lifecycle check withholds context under the machine's policy, while
   // retaining the explicit read path a User-requested send needs for currency.
-  const output = changed && enabled ? requestGuidanceContext(deps.cwd, deps.env, seen === undefined ? undefined : guidanceChangedNotice(installedSkill(deps.cwd, deps.env), commandGuidanceChanges(deps, token), true)) : undefined
-  deps.io.out(JSON.stringify({ enabled, token, read_command: `notifai guidance --session-token ${token}`, request_flag: `--guidance-token ${token}`, skill_file: installedSkill(deps.cwd, deps.env).file,
+  const output = changed && enabled ? requestGuidanceContext(deps.cwd, deps.env, seen === undefined ? undefined : guidanceChangedNotice(installedSkill(deps.cwd, deps.env, skillReaderFromShell(deps.env)), commandGuidanceChanges(deps, token), true)) : undefined
+  deps.io.out(JSON.stringify({ enabled, token, read_command: `notifai guidance --session-token ${token}`, request_flag: `--guidance-token ${token}`, skill_file: installedSkill(deps.cwd, deps.env, skillReaderFromShell(deps.env)).file,
     ...(output === undefined ? {} : { context: output }) }))
   return EXIT.ok
 }

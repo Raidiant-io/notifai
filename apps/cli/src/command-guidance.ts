@@ -2,7 +2,7 @@ import { claudeSessionHasSubagents } from './claude-subagent.js'
 import type { CommandDeps } from './commands-core.js'
 import { sourceContextHarnessSession } from './commands-harness-context.js'
 import path from 'node:path'
-import { conversationToken, guidanceGeneration, guidanceReads, installedSkill, pendingGuidanceChanges, recordGuidanceRead } from './guidance-currency.js'
+import { conversationToken, guidanceGeneration, guidanceReads, installedSkill, pendingGuidanceChanges, recordGuidanceRead, skillReaderFromShell } from './guidance-currency.js'
 import { resolveGuidance } from './guidance.js'
 import { renderGuidance } from './guidance-render.js'
 import { inferredProjectName } from './project-enablement.js'
@@ -69,7 +69,7 @@ export function currentCommandGuidance(deps: CommandDeps, token?: string): { cod
   const digest = rootGuidanceDigest(deps.cwd, deps.env)
   const reads = session === null ? [] : guidanceReads(session, deps.env)
   if (reads.some(read => read.digest === digest)) return null
-  const skill = installedSkill(deps.cwd, deps.env)
+  const skill = installedSkill(deps.cwd, deps.env, skillReaderFromShell(deps.env))
   const here = path.resolve(deps.cwd)
   const readHere = reads.some(read => read.folder === here)
   const elsewhere = readHere ? undefined : reads.findLast(read => read.folder !== undefined)?.folder

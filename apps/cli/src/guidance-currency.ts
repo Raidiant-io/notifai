@@ -34,23 +34,39 @@ export function shippedSkill(root: string = shippedSkillSourceRoot()): ShippedSk
   return skill
 }
 
-/** Hash the actual harness copies. A bundled fallback never advertises a virtual FS path. */
-export function installedSkill(cwd: string, env: NodeJS.ProcessEnv): ShippedSkill {
+/**
+ * Hash the actual harness copies. A bundled fallback never advertises a virtual FS path.
+ *
+ * `reader` is the harness that will read the file: its own verified copy is
+ * advertised first, since a harness may ask before reading outside its own
+ * folders (Antigravity's app asks before reading `~/.claude/skills`, not
+ * `~/.gemini/config/skills`), and an away User never sees that prompt.
+ */
+export function installedSkill(cwd: string, env: NodeJS.ProcessEnv, reader?: string): ShippedSkill {
   const copies: Array<[string, string]> = []
   const shipped = shippedSkill()
   let file: string | null = null
+  let own: string | null = null
   for (const harness of SOURCE_CONTEXT_HARNESSES) {
     for (const scope of ['project', 'global'] as const) {
       const root = skillDestination(scope, harness, cwd, env)
       if (root === null || !existsSync(path.join(root, 'SKILL.md'))) continue
       const digest = skillTreeDigest(root)
       copies.push([`${harness}/${scope}`, digest ?? 'unreadable'])
-      if (scope === 'global' && digest !== null && digest === shipped.digest) file ??= path.join(root, 'SKILL.md')
+      if (scope === 'global' && digest !== null && digest === shipped.digest) {
+        file ??= path.join(root, 'SKILL.md')
+        if (harness === reader) own = path.join(root, 'SKILL.md')
+      }
     }
   }
   return copies.length === 0 ? shippedSkill() : {
-    digest: createHash('sha256').update(JSON.stringify(copies)).digest('hex'), file: file ?? shipped.file,
+    digest: createHash('sha256').update(JSON.stringify(copies)).digest('hex'), file: own ?? file ?? shipped.file,
   }
+}
+
+/** The harness whose shell runs this command, where its own variables say so cheaply; used only to pick a skill copy. */
+export function skillReaderFromShell(env: NodeJS.ProcessEnv): string | undefined {
+  return env['ANTIGRAVITY_CONVERSATION_ID']?.trim() ? 'antigravity' : undefined
 }
 
 /**

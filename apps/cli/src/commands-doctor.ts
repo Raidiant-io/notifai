@@ -45,7 +45,7 @@ import { codexAttachResultFor, hostBinaryIdentity, type CodexAttachCanaryResult 
 import { CODEX_ATTACH_CHECKS } from './codex-attach-canary.js'
 import { codexHostKind } from './codex-session-end.js'
 import { assessCodexCommandRules } from './codex-command-rules.js'
-import { antigravityCommandReadiness, antigravityCommandRuleInstalled, antigravityCommandRulesFile } from './antigravity-command-approval.js'
+import { antigravityCommandReadiness, antigravityCommandRuleFiles, antigravityCommandRuleInstalled } from './antigravity-command-approval.js'
 import { openclawGatewayReady } from './openclaw-gateway-readiness.js'
 import { opencodePluginLine, opencodePluginLineFault, opencodeSupport, opencodeVersionFor } from './opencode-version.js'
 import {
@@ -1223,7 +1223,7 @@ async function codexCommandStates(deps: CommandDeps): Promise<ReadinessState[]> 
 function antigravityCommandStates(deps: CommandDeps): ReadinessState[] {
   if (!findInstallations(deps.env, deps.hookAdapterHome, deps.hookPlatform).some(item => item.harness === 'antigravity')) return []
   const platform = deps.hookPlatform ?? process.platform
-  return [antigravityCommandReadiness(antigravityCommandRuleInstalled(deps.env, platform), antigravityCommandRulesFile(deps.env, platform))]
+  return [antigravityCommandReadiness(antigravityCommandRuleInstalled(deps.env, platform), antigravityCommandRuleFiles(deps.env, platform).join(' and '))]
 }
 
 type CodexTrust = (installations: Installation[], env: NodeJS.ProcessEnv) => CodexTrustFinding[]

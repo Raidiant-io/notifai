@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "behavior_digest": "sha256:d20b9905b07b12920a4db02afeb16ec6e6f981788073a2897b3c8c1747fd9862",
+  "behavior_digest": "sha256:0f5b0e259240e5cfe774d7e5d30ec9506c2ff4be4d79f03c75e2a6e8c6cc67e0",
   "outcome": "guidance-updated",
   "surfaces_reviewed": [
     "lifecycle-hooks",
@@ -9,5 +9,5 @@
     "cli-readiness",
     "domain-terms"
   ],
-  "reason": "Antigravity under agy acp clients such as Orca: lifecycle hooks add a PreToolUse group that refuses Antigravity's ask_question with a reason pointing to notifai ask (a subagent is told to report the question to the conversation that started it); a subagent conversation's SessionStart now gets the worker context and its delegated notifai ask registers on the root conversation; readiness and init add antigravity-commands (command(notifai) in Antigravity's CLI settings); the native launcher ends later model calls before the runtime. harness-antigravity.md covers ACP clients, the refused form, subagents, the command rule and the sandbox; the Antigravity capability text and one guidance-change note say the same. Harness setup and domain terms are otherwise unchanged."
+  "reason": "Antigravity app, IDE, Linux and Windows: lifecycle hooks now point an Antigravity session's activation at Antigravity's own verified skill copy (~/.gemini/config/skills), which the Antigravity app reads without a permission prompt, and guidance check and the guidance-required refusal do the same from an Antigravity shell; the guidance digest is unchanged. Readiness and init's antigravity-commands also grant command(notifai) in the Antigravity app's ~/.gemini/config/config.json userSettings.globalPermissionGrants.allow when that file exists, and its ready detail says the app reads it at once. harness-antigravity.md states the verified surfaces and platforms, the Windows hooks path, the app's grant file, the default sandbox in the app and IDE, and late answers after a closed IDE; one guidance-change note says the same. Harness setup and domain terms are otherwise unchanged."
 }

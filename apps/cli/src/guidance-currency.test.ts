@@ -102,6 +102,20 @@ it('advertises only verified global skill bytes or the verified bundle, never re
   expect(installedSkill(cwd, env).file).toBe(shippedSkill().file)
 })
 
+it('points a harness at its own verified copy, which it can read without asking', () => {
+  const { cwd, env } = setup()
+  const claude = path.join(env.HOME!, '.claude/skills/notifai')
+  const antigravity = path.join(env.HOME!, '.gemini/config/skills/notifai')
+  cpSync(path.dirname(shippedSkill().file!), claude, { recursive: true })
+  cpSync(path.dirname(shippedSkill().file!), antigravity, { recursive: true })
+  expect(installedSkill(cwd, env).file).toBe(path.join(claude, 'SKILL.md'))
+  expect(installedSkill(cwd, env, 'antigravity').file).toBe(path.join(antigravity, 'SKILL.md'))
+  // The pointer changes; what the session relies on does not.
+  expect(installedSkill(cwd, env, 'antigravity').digest).toBe(installedSkill(cwd, env).digest)
+  writeFileSync(path.join(antigravity, 'SKILL.md'), 'Unverified replacement')
+  expect(installedSkill(cwd, env, 'antigravity').file).toBe(path.join(claude, 'SKILL.md'))
+})
+
 
 describe.each(['cursor', 'claude-code'] as const)('public CLI guidance recovery in %s', harness => {
   it.each([[false, false], [false, true], [true, false], [true, true]] as const)(

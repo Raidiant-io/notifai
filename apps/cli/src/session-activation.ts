@@ -5,7 +5,7 @@ import type { ResolvedGuidanceTopic } from './guidance.js'
 import type { GuidanceSnapshot } from './guidance-currency.js'
 import type { HookHarness } from './hook-types.js'
 import { Buffer } from 'node:buffer'
-import { guidanceDigest, guidanceText, guidanceGeneration, installedSkill } from './guidance-currency.js'
+import { guidanceDigest, guidanceText, guidanceGeneration, installedSkill, skillReaderFromShell } from './guidance-currency.js'
 import { GUIDANCE_CONTEXT_MAX_BYTES, lifecycleGuidance } from './guidance-render.js'
 import type { PendingNotice } from './pending-notice.js'
 
@@ -27,7 +27,8 @@ function rootOwnership(skillFile: string | null, request = false, projectless = 
     (projectless ? ' Use `--projectless` with `notifai send` and `notifai ask`.' : '')
 }
 
-const rootOwnershipText = (cwd: string, env: NodeJS.ProcessEnv, request = false): string => rootOwnership(installedSkill(cwd, env).file, request, withoutProject(cwd, env))
+const rootOwnershipText = (cwd: string, env: NodeJS.ProcessEnv, request = false, reader?: string): string =>
+  rootOwnership(installedSkill(cwd, env, reader).file, request, withoutProject(cwd, env))
 
 function withoutProject(cwd: string, env: NodeJS.ProcessEnv): boolean {
   const config = loadConfig({ cwd, env })
@@ -49,8 +50,8 @@ export function rootGuidanceText(cwd: string, env: NodeJS.ProcessEnv, topics?: r
 export function rootGuidanceDelivery(cwd: string, env: NodeJS.ProcessEnv, harness?: HookHarness, sessionId?: string) {
   const generation = sessionId === undefined ? undefined : guidanceGeneration(sessionId, env)
   const text = rootGuidanceText(cwd, env)
-  return { generation, needsToken: guidanceSessionNeedsToken({ cwd, env }), digest: rootGuidanceDigest(cwd, env, text), text, skill: installedSkill(cwd, env),
-    initialContext: rootActivationContext(cwd, env, [], harness === 'hermes' ? HERMES_SECTION_MAX_BYTES : GUIDANCE_CONTEXT_MAX_BYTES) }
+  return { generation, needsToken: guidanceSessionNeedsToken({ cwd, env }), digest: rootGuidanceDigest(cwd, env, text), text, skill: installedSkill(cwd, env, harness),
+    initialContext: rootActivationContext(cwd, env, [], harness === 'hermes' ? HERMES_SECTION_MAX_BYTES : GUIDANCE_CONTEXT_MAX_BYTES, undefined, false, harness) }
 }
 
 export const WORKER_ACTIVATION_CONTEXT =
@@ -90,8 +91,10 @@ function rootActivationContext(
   maxBytes = GUIDANCE_CONTEXT_MAX_BYTES,
   currency?: string,
   request = false,
+  /** The harness that reads this context, so it is pointed at its own skill copy. */
+  reader?: string,
 ): string {
-  const head = [rootOwnershipText(cwd, env, request), ...(currency === undefined ? [] : [currency])].join('\n\n')
+  const head = [rootOwnershipText(cwd, env, request, reader), ...(currency === undefined ? [] : [currency])].join('\n\n')
   const guidance = lifecycleGuidance({ cwd, env, maxBytes: maxBytes - bytes(`${head}\n\n`) }).content
   const shown = claimNotices(notices, maxBytes - bytes(`${head}\n\n${guidance}`))
   return [head, ...shown, guidance].join('\n\n')
@@ -100,7 +103,7 @@ function rootActivationContext(
 /** Explicit reads do not assert lifecycle enablement: first use and
  * Projectless requests need guidance before any permission or sending step. */
 export function requestGuidanceContext(cwd: string, env: NodeJS.ProcessEnv, currency?: string): string {
-  return rootActivationContext(cwd, env, [], GUIDANCE_CONTEXT_MAX_BYTES, currency, true)
+  return rootActivationContext(cwd, env, [], GUIDANCE_CONTEXT_MAX_BYTES, currency, true, skillReaderFromShell(env))
 }
 
 /**
@@ -178,7 +181,7 @@ export function sessionActivationOutput(
   }
   const context = hookEventName === 'SubagentStart'
     ? workerActivationContext(currency)
-    : rootActivationContext(cwd, env, notices, harness === 'hermes' ? HERMES_SECTION_MAX_BYTES : GUIDANCE_CONTEXT_MAX_BYTES, currency)
+    : rootActivationContext(cwd, env, notices, harness === 'hermes' ? HERMES_SECTION_MAX_BYTES : GUIDANCE_CONTEXT_MAX_BYTES, currency, false, harness)
   if (harness === 'opencode' || harness === 'openclaw' || harness === 'hermes') return context
   if (harness === 'cursor') {
     return JSON.stringify({ additional_context: context })

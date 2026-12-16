@@ -6,6 +6,7 @@ import {
   ANTIGRAVITY_COMMAND_RULE,
   addAntigravityCommandRule,
   antigravityCommandReadiness,
+  antigravityAppSettingsFile,
   antigravityCommandRuleInstalled,
   antigravityCommandRulesFile,
   installAntigravityCommandRule,
@@ -96,6 +97,51 @@ describe('Antigravity command approval rule', () => {
     expect(installAntigravityCommandRule(env, 'darwin')).toBe(true)
     expect(JSON.parse(readFileSync(antigravityCommandRulesFile(env, 'darwin'), 'utf8')))
       .toEqual({ permissions: { allow: [ANTIGRAVITY_COMMAND_RULE] } })
+  })
+
+  // The Antigravity app's own shape (2.41.1), trimmed: its grants sit under userSettings.
+  const APP_SETTINGS = `{
+  "plugins": {
+    "swarm": {
+      "enabled": true
+    }
+  },
+  "userSettings": {
+    "permissionGrantsV2Migrated": true,
+    "sandboxEnabledAtV2Migration": true
+  }
+}
+`
+  const APP_KEYS = ['userSettings', 'globalPermissionGrants', 'allow']
+
+  it('adds the grant where the app keeps it, creating only the levels it needs', () => {
+    const added = addAntigravityCommandRule(APP_SETTINGS, 'config.json', APP_KEYS)
+    expect(JSON.parse(added)).toEqual({ plugins: { swarm: { enabled: true } }, userSettings: {
+      permissionGrantsV2Migrated: true, sandboxEnabledAtV2Migration: true, globalPermissionGrants: { allow: [ANTIGRAVITY_COMMAND_RULE] } } })
+    expect(addAntigravityCommandRule(added, 'config.json', APP_KEYS)).toBe(added)
+    const theirs = addAntigravityCommandRule('{"userSettings": {"globalPermissionGrants": {"allow": ["command(git)"]}}}', 'config.json', APP_KEYS)
+    expect(JSON.parse(theirs).userSettings.globalPermissionGrants.allow).toEqual(['command(git)', ANTIGRAVITY_COMMAND_RULE])
+    expect(() => addAntigravityCommandRule('{"userSettings": {"globalPermissionGrants": []}}', 'config.json', APP_KEYS)).toThrow(/globalPermissionGrants` in config.json is not an object/)
+    expect(JSON.parse(removeAntigravityCommandRule(added, 'config.json', APP_KEYS)).userSettings.globalPermissionGrants).toEqual({ allow: [] })
+  })
+
+  it('grants the app only once the app has made its settings, and takes it back on uninstall', () => {
+    const env = freshEnv()
+    const app = antigravityAppSettingsFile(env, 'darwin')
+    expect(app).toBe(path.join(env.HOME!, '.gemini', 'config', 'config.json'))
+    expect(installAntigravityCommandRule(env, 'darwin')).toBe(true)
+    expect(() => readFileSync(app)).toThrow()
+    expect(antigravityCommandRuleInstalled(env, 'darwin')).toBe(true)
+    // The app appears later: the grant is missing there until setup runs again.
+    mkdirSync(path.dirname(app), { recursive: true })
+    writeFileSync(app, APP_SETTINGS)
+    expect(antigravityCommandRuleInstalled(env, 'darwin')).toBe(false)
+    expect(installAntigravityCommandRule(env, 'darwin')).toBe(true)
+    expect(antigravityCommandRuleInstalled(env, 'darwin')).toBe(true)
+    expect(JSON.parse(readFileSync(app, 'utf8')).userSettings.globalPermissionGrants.allow).toEqual([ANTIGRAVITY_COMMAND_RULE])
+    expect(uninstallAntigravityCommandRule(env, 'darwin')).toBe(true)
+    expect(JSON.parse(readFileSync(app, 'utf8')).userSettings.globalPermissionGrants.allow).toEqual([])
+    expect(antigravityCommandRuleInstalled(env, 'darwin')).toBe(false)
   })
 
   it('reports readiness with an init remedy only when missing', () => {

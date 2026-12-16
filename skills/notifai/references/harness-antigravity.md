@@ -12,11 +12,16 @@ another tool's hooks there. Antigravity reads the file for each event, so a
 new conversation receives Notifai's guidance as it starts, and a prompt in an
 existing conversation activates its question routing.
 
-Support is verified with the Antigravity CLI (`agy`) on macOS, in its
+Support is verified on macOS with the Antigravity CLI (`agy`), in its
 terminal interface and as `agy acp` under an Agent Client Protocol client such
-as Orca, which loads the same hooks file. Other Antigravity surfaces may load
-it too; `notifai doctor` and a natural callback, not this file, show whether a
-surface loaded it.
+as Orca, with the Antigravity app and with the Antigravity IDE's agent: all of
+them load the same hooks file. On Linux and Windows, the hooks Notifai
+installs are verified to run the way the CLI starts them (on Windows the file
+is `%USERPROFILE%\.gemini\config\hooks.json`); a whole conversation there
+is not yet verified. `notifai doctor` and a natural callback, not this file,
+show whether a surface loaded the hooks.
+
+An Antigravity app conversation with no project folder is Projectless.
 
 `ANTIGRAVITY_CONVERSATION_ID` supplies exact Source Context in `run_command`
 shells, so sends and questions name this conversation.
@@ -41,8 +46,9 @@ the answer then arrives with the User's next prompt in this conversation. A long
 instruction: read the complete result and run its `acknowledgement_command`
 before acting.
 
-Keep Antigravity running while a question is pending: a conversation that has
-been closed receives no answer. Harness permission prompts stay in
+Keep Antigravity running while a question is pending. If it closes first,
+the answer arrives with the conversation's next turn; the IDE resumes an
+interrupted turn when it reopens. Harness permission prompts stay in
 Antigravity.
 
 ## Question forms
@@ -79,9 +85,16 @@ the file as it was; the User's own `ask` and `deny` rules still win.
 the file when `agy` starts: a running `agy` keeps asking until it restarts.
 Never edit Antigravity's permission rules yourself.
 
-In `auto` mode and with `--sandbox`, Antigravity first runs a command in its
-terminal sandbox, where a Notifai command fails. Run Notifai commands outside
-the sandbox.
+The Antigravity app keeps its grants in `~/.gemini/config/config.json`
+instead, under `userSettings.globalPermissionGrants.allow`, and reads them at
+once. The same command adds `command(notifai)` there when that file exists;
+when the app is installed after setup, readiness reports the gap again.
+
+In `auto` mode, with `--sandbox`, and by default in the Antigravity app and
+the IDE's agent, Antigravity first runs a command in its terminal sandbox,
+where a Notifai command fails: it cannot reach Notifai's program, state or
+network. Run Notifai commands outside the sandbox (`BypassSandbox`) from the
+start.
 
 ## After a Notifai update
 

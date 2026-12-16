@@ -1,5 +1,5 @@
 {
-  "current": "b29e034559527de1d95be52b90ec721a4b333a90d231b269b4599afcceced74b",
+  "current": "6ebc910beda015bbf299ca5196a323b52218e338a06d17d5d9f7d81f917501ed",
   "releases": [
     {
       "digest": "3e47b01bc6bbfb43e910c660b9964fab6459d75148c3c02dcbcd0be64cfb2963",
@@ -516,6 +516,10 @@
     {
       "digest": "b29e034559527de1d95be52b90ec721a4b333a90d231b269b4599afcceced74b",
       "note": "Antigravity: Notifai works the same in `agy acp` clients such as Orca. Antigravity's own ask_question form is refused with a pointer to `notifai ask`, because Notifai cannot answer it from the User's devices. A subagent conversation gets worker guidance, and its `notifai ask` reaches the User through the conversation that started it. `notifai init --antigravity-commands` lets Antigravity run Notifai's commands without asking. Later model calls of a turn no longer start the Notifai runtime."
+    },
+    {
+      "digest": "6ebc910beda015bbf299ca5196a323b52218e338a06d17d5d9f7d81f917501ed",
+      "note": "Antigravity: verified in the Antigravity app and the Antigravity IDE's agent on macOS, and on Linux and Windows the installed hooks run as the CLI starts them. Session start now points an Antigravity conversation at Antigravity's own copy of the Notifai skill, which the app reads without asking. `notifai init --antigravity-commands` also lets the Antigravity app run Notifai's commands without asking, and the Antigravity reference says to run Notifai commands outside the app's default terminal sandbox from the start."
     }
   ]
 }
