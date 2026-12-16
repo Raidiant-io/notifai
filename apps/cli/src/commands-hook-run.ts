@@ -92,6 +92,7 @@ import { currentProcessIdentity } from './process-identity.js'
 import { attendantSupport } from './session-attendant-probe.js'
 import { proveWindowsCodexHookSource } from './windows-hook-source.js'
 import { grokAttendHook, startGrokAttendant } from './grok-attendant.js'
+import { antigravityAnswersWake, antigravityAttendHook, startAntigravityAttendant } from './antigravity-attendant.js'
 import { grokPromptWake } from './grok-host-route.js'
 import { grokMonitorContext } from './grok-monitor.js'
 import { readAttendantEndingLease, readAttendantLease } from './session-attendant-state.js'
@@ -122,6 +123,7 @@ import {
   takeOwedClaudePickerAnswer,
 } from './claude-question-hooks.js'
 import { promptOpenQuestionsContext } from './prompt-open-questions.js'
+import { clearAntigravityInputs, markAntigravityInputs } from './antigravity-model-call.js'
 const INTERNAL_HOOK_EVENTS = [
   'question-submission', 'question-settlement', 'openclaw-lifecycle', 'openclaw-generation',
   'openclaw-turn-start', 'openclaw-turn-end', 'openclaw-list-pending',
@@ -205,7 +207,7 @@ export async function hookRunCommand(
   // lifecycle below writes one canonical document; re-encode it on the way out.
   // Notifai's internal events (question submission, settlement, maintenance)
   // carry the canonical envelope and answer no Antigravity process.
-  const antigravityNative = harness === 'antigravity' && (HOOK_EVENTS as readonly string[]).includes(event)
+  const antigravityNative = harness === 'antigravity' && event !== 'attend' && (HOOK_EVENTS as readonly string[]).includes(event)
   if (antigravityNative) {
     const out = deps.io.out
     deps = { ...deps, io: { ...deps.io, out: (line: string) => {
@@ -400,7 +402,13 @@ export async function hookRunCommand(
     const native = antigravityHookEnvelope(event, envelope)
     if ('skip' in native) {
       start({ outcome: 'ignored' })
-      logger.info('hook.end', { hook: event, outcome: 'ignored', reason: native.skip, decided: false })
+      let handed = false
+      try {
+        if (native.sessionId !== undefined) handed = await antigravitySkippedCall(deps, native.skip, native.sessionId, now())
+      } catch (err) {
+        logger.error('hook.gate', { stage: 'antigravity-input', outcome: 'ignored', ...failureData(err) })
+      }
+      logger.info('hook.end', { hook: event, outcome: handed ? 'input-handed-in' : 'ignored', reason: native.skip, decided: handed })
       return EXIT.ok
     }
     envelope = native.envelope
@@ -546,6 +554,7 @@ export async function hookRunCommand(
     start({ cwd, event: envelope.hook_event_name ?? null, source: envelope.source ?? null })
     try {
       if (harness === 'grok') return await grokAttendHook(deps, envelope, cwd, logger)
+      if (harness === 'antigravity') return await antigravityAttendHook(deps, envelope, cwd, logger)
       // On macOS and Linux the native launcher runs Claude Code's and Codex's
       // attend handler as the session child and never starts the runtime.
       // The runtime attendant remains for Windows (until verified there),
@@ -983,6 +992,7 @@ export async function hookRunCommand(
           resetGrokActivation(envelope.session_id, deps.env)
           startGrokAttendant(envelope, cwd, deps.env, true)
         }
+        if (harness === 'antigravity') startAntigravityAttendant(envelope, cwd, deps.env, invokedAt)
         observeIntegration()
         if (harness === 'codex') {
           // Pending state is the durable handoff debt if the prior process
@@ -1018,6 +1028,13 @@ export async function hookRunCommand(
   if (event === 'user-prompt-submit' && harness === 'grok') {
     try { startGrokAttendant(envelope, cwd, deps.env) }
     catch (err) { logger.error('hook.gate', { stage: 'grok-attendant', outcome: 'ignored', ...failureData(err) }) }
+  }
+  // Antigravity has no session-end event and no asynchronous hook: each root
+  // prompt and turn end re-arms its attendant, and a resumed conversation
+  // binds to the `agy` process it now runs in.
+  if ((event === 'user-prompt-submit' || event === 'stop') && harness === 'antigravity' && envelope.session_id !== undefined) {
+    try { startAntigravityAttendant(envelope, cwd, deps.env, invokedAt) }
+    catch (err) { logger.error('hook.gate', { stage: 'antigravity-attendant', outcome: 'ignored', ...failureData(err) }) }
   }
   if (event === 'user-prompt-submit' && harness === 'codex') recordCodexTurnStart(envelope, deps.env)
   if (event === 'stop' && harness === 'codex') await recordCodexTurnEnd(envelope, deps.env)
@@ -1253,9 +1270,12 @@ export async function hookRunCommand(
         await drainRetirements(ctx, sessionId, deps.env)
       }
       if (harness === 'codex') await reportCodexTerminalAnswers(ctx, sessionId)
-      // Native queues can observe answers while the asking turn keeps working.
-      // Held Stop and plugin routes retain their own genuine output owner.
-      const nativeObserver = harness === 'codex' || harness === 'claude-code'
+      // Native queues can observe answers while the asking turn keeps working,
+      // as can an Orca chat's Antigravity conversation, whose staged answer is
+      // handed in at its next model call. Held Stop and plugin routes retain
+      // their own genuine output owner.
+      const nativeObserver = harness === 'codex' || harness === 'claude-code' ||
+        (harness === 'antigravity' && antigravityAnswersWake(deps.env, deps.hookPlatform ?? process.platform, sessionId))
       logger.info('hook.end', { hook: event, outcome: 'submission-checked', notes,
         ...(nativeObserver ? launchSettlement() : {}) })
       return EXIT.ok
@@ -1272,7 +1292,7 @@ export async function hookRunCommand(
     let runElsewhere = false
     if (event === 'user-prompt-submit') {
       if (envelope.session_id !== undefined) observeSessionInputWake(envelope.session_id, deps.env,
-        harness === 'grok' ? grokPromptWake(envelope.prompt) : envelope.prompt, (deps.now ?? Date.now)())
+        harness === 'grok' || harness === 'antigravity' ? grokPromptWake(envelope.prompt) : envelope.prompt, (deps.now ?? Date.now)())
       const enabled = harness !== undefined && PROMPT_CONTEXT_REACHES_MODEL.has(harness) && lifecycleEnabled()
       const notice = enabled ? cachedIntegrationFaultNotice({ ...deps, cwd }, harness) : undefined
       // A scripted run (`claude -p`, an SDK script, `codex exec`) of a conversation
@@ -1390,7 +1410,7 @@ export async function hookRunCommand(
     for (const note of outcome.notes) deps.io.err(`notifai: ${note}`)
     if (notPaired()) deps.io.err(`notifai: this machine is not paired; run \`${SETUP_COMMAND}\``)
     let inputWritten = false
-    if (event === 'user-prompt-submit' && (harness === 'codex' || harness === 'claude-code') &&
+    if (event === 'user-prompt-submit' && (harness === 'codex' || harness === 'claude-code' || harness === 'antigravity') &&
         envelope.session_id !== undefined && outcome.commitStdout === undefined &&
         readSessionIncarnation(envelope.session_id, deps.env)?.harness_process?.pid ===
           (harness === 'claude-code' ? claudeHookSourcePid(deps.env, deps.hookPlatform ?? process.platform) : declaredHookSourcePid(deps))) {
@@ -1412,7 +1432,7 @@ export async function hookRunCommand(
       return EXIT.ok
     }
     if (!inputWritten && event === 'user-prompt-submit' && !runElsewhere && envelope.session_id !== undefined &&
-        !sessionHasEnded(envelope.session_id, deps.env) && (harness === 'codex' || harness === 'claude-code') &&
+        !sessionHasEnded(envelope.session_id, deps.env) && (harness === 'codex' || harness === 'claude-code' || harness === 'antigravity') &&
         readSessionIncarnation(envelope.session_id, deps.env)?.harness_process?.pid ===
           (harness === 'claude-code' ? claudeHookSourcePid(deps.env, deps.hookPlatform ?? process.platform) : declaredHookSourcePid(deps))) {
       const state = readSessionState(envelope.session_id, deps.env)
@@ -1504,6 +1524,19 @@ async function stopWakeRoute(
       stageSessionAnswers(sessionId, deps.env, accepted)
       deps.onSessionInputStaged?.(sessionId)
     } } : route
+  }
+  if (harness === 'antigravity') {
+    // In an Orca chat the Stop never holds: the answer is staged like a note,
+    // handed in at the next model call, and the attendant wakes an idle chat.
+    // A background owner always stages; the terminal's Stop holds as before.
+    if (!background && !antigravityAnswersWake(deps.env, deps.hookPlatform ?? process.platform, sessionId)) return undefined
+    return sessionInputRoute(sessionId, deps.env, {
+      kind: 'session-queue',
+      deliver: async () => ({ acknowledgement: 'held', notes: [], log: { reason: 'antigravity-attendant-wakes' } }),
+    }, log(deps), 'attendant', {}, (staged) => {
+      markAntigravityInputs(staged, deps.env)
+      deps.onSessionInputStaged?.(staged)
+    })
   }
   if (harness === 'codex') {
     return sessionInputRoute(sessionId, deps.env, codexWakeRoute({
@@ -1611,6 +1644,31 @@ function guidanceChangeFor(deps: CommandDeps, harness: HookHarness | undefined, 
     // Guidance currency never fails a hook.
     return undefined
   }
+}
+
+/**
+ * An Antigravity callback with no lifecycle of its own. A later model call of
+ * a turn hands in input staged for this conversation, so a busy conversation
+ * reads a note before its next model call; a turn that ended any other way
+ * still makes the conversation idle. Only the `agy` process the conversation
+ * is bound to may do either, and nothing is read unless input is staged.
+ */
+async function antigravitySkippedCall(deps: CommandDeps, skip: string, sessionId: string, at: number): Promise<boolean> {
+  const owner = readSessionIncarnation(sessionId, deps.env)?.harness_process
+  if (owner === undefined || owner.pid !== declaredHookSourcePid(deps) || sessionHasEnded(sessionId, deps.env)) return false
+  if (skip === 'antigravity-stop-cannot-continue') {
+    updateSessionState(sessionId, deps.env, (state) => ({ ...state, last_stop_at: at }))
+    return false
+  }
+  if (skip !== 'antigravity-continuation-model-call') return false
+  const waiting = (): boolean => hasSessionInputs(sessionId, deps.env, readAttendantLease(sessionId, deps.env))
+  if (!waiting()) {
+    clearAntigravityInputs(sessionId, deps.env)
+    return false
+  }
+  const handed = await receiveSessionInputs(deps, sessionId, (text) => deps.io.out(userPromptContextOutput('antigravity', text)!))
+  if (!waiting()) clearAntigravityInputs(sessionId, deps.env)
+  return handed
 }
 
 /** Stable harness parent propagated by the managed adapter across child tools. */

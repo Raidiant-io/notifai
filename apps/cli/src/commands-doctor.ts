@@ -130,6 +130,7 @@ import { inferredProjectName, projectBinding, projectEnablementState } from './p
 import { attendantSupport } from './session-attendant-probe.js'
 import { GROK_NO_LEADER_REASON } from './grok-leader.js'
 import { GROK_ORCA_BOT_REASON } from './grok-host-route.js'
+import { ANTIGRAVITY_IDLE_NOTES_REASON } from './antigravity-attendant.js'
 import { GROK_MONITOR_UNAVAILABLE } from './grok-monitor.js'
 import { readHubReport } from './hub-client.js'
 import { describeHubHandover, hubHandoverReport } from './hub-handover.js'
@@ -2338,6 +2339,12 @@ const GROK_HOST_UNVERIFIED: Record<string, string> = {
   't3-thread-not-found': 'T3 Code names no open thread for this Grok session (archived, deleted or replaced), so Notifai sends no notes there',
 }
 
+/** Why an Antigravity conversation takes no notes right now, in the User's words. */
+const ANTIGRAVITY_NOTES_UNAVAILABLE: Record<string, string> = {
+  [ANTIGRAVITY_IDLE_NOTES_REASON]: 'In a terminal, Antigravity takes Notes and Answer Edits while it is working. Between turns they are unavailable',
+  'orca-chat-binding-unverified': 'Orca did not confirm that this conversation is the chat it runs in, so Notifai sends no notes there',
+}
+
 /**
  * Session Attendants on this machine: which sessions are attended and in what
  * phase. Informational: presence is a convenience, never a routing gate.
@@ -2364,7 +2371,8 @@ function sessionAttendantCheck(
       : reports.find((report) => report.session_id === active.sessionId)
   const attended =
     (active?.harness === 'claude-code' || active?.harness === 'codex' ||
-      active?.harness === 'hermes' || active?.harness === 'openclaw' || active?.harness === 'grok') &&
+      active?.harness === 'hermes' || active?.harness === 'openclaw' || active?.harness === 'grok' ||
+      active?.harness === 'antigravity') &&
     attendantSupport(active.harness, deps.hookPlatform ?? process.platform).supported
   if (reports.length === 0 && !attended) return null
   const parts: string[] = []
@@ -2381,6 +2389,8 @@ function sessionAttendantCheck(
             ? `this session: ${describe(own)}; ${GROK_NOTES_ROUTES}`
             : active.harness === 'grok' && own.reason !== null && GROK_HOST_UNVERIFIED[own.reason] !== undefined
             ? `this session: ${describe(own)}; ${GROK_HOST_UNVERIFIED[own.reason]}`
+            : active.harness === 'antigravity' && own.reason !== null && ANTIGRAVITY_NOTES_UNAVAILABLE[own.reason] !== undefined
+            ? `this session: ${describe(own)}; ${ANTIGRAVITY_NOTES_UNAVAILABLE[own.reason]}`
             : `this session: ${describe(own)}`
           : active.harness === 'openclaw'
             ? `this session's attendant stopped (${describe(own)}); the local Gateway service starts another while the generation remains current`

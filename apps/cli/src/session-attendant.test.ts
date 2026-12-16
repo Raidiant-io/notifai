@@ -86,6 +86,7 @@ class FakeService {
   compatibilityCalls = 0
   supports = true
   confirmedEnds = false
+  stoppedHold = false
   failDiscovery = false
   /** When set, discovery waits for the test to call this. */
   holdCompatibility: { release?: () => void } | null = null
@@ -119,7 +120,7 @@ class FakeService {
         const hold = this.holdCompatibility
         if (hold !== null) await new Promise<void>((resolve) => (hold.release = resolve))
         return {
-          server_capabilities: this.supports ? ['agent_acknowledgement', 'session_attendance', ...(this.confirmedEnds ? ['session_confirmed_end'] : [])] : ['agent_acknowledgement'],
+          server_capabilities: this.supports ? ['agent_acknowledgement', 'session_attendance', ...(this.confirmedEnds ? ['session_confirmed_end'] : []), ...(this.stoppedHold ? ['session_stopped_hold'] : [])] : ['agent_acknowledgement'],
         }
       },
     } as unknown as ApiClient
@@ -284,6 +285,34 @@ describe('Session Attendant', () => {
     await flush()
     h.service.last().respond({ status: 'withdrawn' })
     await h.result
+  })
+
+  it('reports a stop its host can reopen and hands the held session to its caller', async () => {
+    const service = new FakeService()
+    service.stoppedHold = true
+    const h = startAttendant({ finalState: async (reason) => reason === 'harness-gone' ? 'stopped' : undefined }, { service })
+    await h.clock.advance(1)
+    h.service.last().respond(h.service.attending(4))
+    await h.clock.advance(1)
+    h.probe = { state: 'ended', reason: 'harness-gone' }
+    await h.clock.advance(10_000)
+    expect(h.service.last().body).toEqual({ incarnation: 'inc_aaaaaaaaaaaa', generation: 4, state: 'stopped' })
+    h.service.last().respond({ status: 'stopped', generation: 4, message_cursor: 'c9', messages: [] })
+    expect(await h.result).toMatchObject({ reason: 'harness-gone', reported: 'stopped',
+      held: { incarnation: 'inc_aaaaaaaaaaaa', generation: 4, response: { message_cursor: 'c9' } } })
+  })
+
+  it('withdraws instead of stopping where the service holds no stopped sessions', async () => {
+    const h = startAttendant({ finalState: async () => 'stopped' })
+    await h.clock.advance(1)
+    h.service.last().respond(h.service.attending(4))
+    await h.clock.advance(1)
+    h.probe = { state: 'ended', reason: 'harness-gone' }
+    await h.clock.advance(10_000)
+    expect(h.service.last().body).toMatchObject({ state: 'withdrawn', generation: 4 })
+    h.service.last().respond({ status: 'withdrawn' })
+    const result = await h.result
+    expect(result).toEqual({ reason: 'harness-gone', reported: 'withdrawn' })
   })
 
   it('never reports a session that ended before it notified', async () => {

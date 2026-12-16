@@ -44,6 +44,7 @@ import { activeQuestionRouteProblems } from './commands-hook-diagnostics.js'
 import { readClaudeSessionTitle } from './harness-session-title.js'
 import { hookAdapterPath,installHookAdapter } from './hook-adapter.js'
 import {
+hookContinuationRoute,
 registerQuestion as persistQuestion,
 runEscalationWaiter
 } from './hook-lifecycle.js'
@@ -52,7 +53,7 @@ writeProjectSession
 } from './hook-project-sessions.js'
 import { acquireClaimFile } from './hook-question-lock.js'
 import { hubHeartbeatPath } from './hub-ipc.js'
-import { processStartTime } from './process-identity.js'
+import { currentProcessIdentity, processStartTime } from './process-identity.js'
 import { inspectQuestionState } from './hook-question-state.js'
 import {
 writeSessionState as persistSessionState,
@@ -1522,6 +1523,61 @@ describe('escalation waiter delivery seam', () => {
     expect(outcome.stdout).toBeUndefined()
     expect(readSessionState('background-debt', h.env).acknowledgement_blocks).toBe(2)
     expect(readSessionState('background-debt', h.env).acknowledgement_due).toContainEqual(expect.objectContaining({ request_id: 'req_previous' }))
+  })
+
+  for (const leased of [true, false]) {
+    it(`${leased ? 'makes' : 'leaves'} an Antigravity Stop answer ${leased ? 'editable while its attendant holds the lease' : 'closed as before without an attendant'}`, async () => {
+      const h = harness([])
+      const closes: Array<string | null> = []
+      const claims: unknown[] = []
+      const answered = reply({ text: 'Ship it', seq: 3 })
+      const factory = h.deps.clientFactory!
+      h.deps.clientFactory = (...args) => {
+        const client = factory(...args)
+        return {
+          ...client,
+          replies: async (requestId: string) => ({ request_id: requestId, reply_expires_at: new Date(NOW + 60_000).toISOString(), replies: [answered] }),
+          closeReplies: async (requestId: string, disposition?: 'deliver' | 'retire') => {
+            closes.push(disposition ?? null)
+            return { request_id: requestId, reply_expires_at: new Date(NOW).toISOString(), replies: [answered],
+              ...(disposition === undefined ? {} : { close_disposition: disposition, delivered_reply_seq: disposition === 'deliver' ? 3 : null }) }
+          },
+          claimDeliveryAttempt: async (_session: string, body: unknown) => {
+            claims.push(body)
+            return { attempt_id: 'att_after', claim_remaining_ms: 30_000 }
+          },
+        } as ApiClient
+      }
+      writeSessionState('agy-edit', h.env, { last_prompt_at: AWAY })
+      registerQuestion('agy-edit', h.env, { question: 'Ship it?', request_id: 'req_agy_edit' }, NOW)
+
+      const outcome = await runEscalationWaiter({
+        ...waiterContext(h), harness: 'antigravity',
+        answerClaims: { lease: () => leased ? { incarnation: 'inc_agyedittest', generation: 4 } : null,
+          writer: currentProcessIdentity()!, monotonic: () => performance.now() },
+      }, { sessionId: 'agy-edit', envelope: { session_id: 'agy-edit' }, route: hookContinuationRoute(), processDeadlineAt: h.deps.now!() + 60_000 })
+
+      expect(outcome.stdout).toContain('Ship it')
+      expect(closes).toEqual([leased ? 'deliver' : null])
+      // Recorded once the stdout is out, never before.
+      expect(claims).toEqual([])
+      expect(outcome.afterOutput === undefined).toBe(!leased)
+      await outcome.afterOutput?.()
+      expect(claims).toEqual(leased ? [{ subject: { type: 'answer', request_id: 'req_agy_edit' }, already_handed_off: true }] : [])
+    })
+  }
+
+  it('never holds an Antigravity Stop whose answer the attendant can bring: a background owner takes the window', async () => {
+    const h = harness([])
+    const deliver = vi.fn()
+    registerQuestion('agy-orca', h.env, { question: 'Ship it?' }, NOW)
+    const outcome = await runEscalationWaiter({ ...waiterContext(h), harness: 'antigravity' }, {
+      sessionId: 'agy-orca', envelope: { session_id: 'agy-orca' },
+      route: { kind: 'session-queue', deliver, defer: vi.fn(async () => undefined) }, processDeadlineAt: h.deps.now!() + 2 * 86_400_000,
+    })
+    expect(outcome.settlementRequired).toBe(true)
+    expect(outcome.stdout).toBeUndefined()
+    expect(deliver).not.toHaveBeenCalled()
   })
 
   it('stops holding a stop_hook_active continuation that never acknowledges, while another question waits', async () => {

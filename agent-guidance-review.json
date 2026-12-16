@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "behavior_digest": "sha256:0f5b0e259240e5cfe774d7e5d30ec9506c2ff4be4d79f03c75e2a6e8c6cc67e0",
+  "behavior_digest": "sha256:e2369e6c6bb25032db9a1a555e11dfbec155eaf8d011627aad8e001fbfd9ceb9",
   "outcome": "guidance-updated",
   "surfaces_reviewed": [
     "lifecycle-hooks",
@@ -9,5 +9,5 @@
     "cli-readiness",
     "domain-terms"
   ],
-  "reason": "Antigravity app, IDE, Linux and Windows: lifecycle hooks now point an Antigravity session's activation at Antigravity's own verified skill copy (~/.gemini/config/skills), which the Antigravity app reads without a permission prompt, and guidance check and the guidance-required refusal do the same from an Antigravity shell; the guidance digest is unchanged. Readiness and init's antigravity-commands also grant command(notifai) in the Antigravity app's ~/.gemini/config/config.json userSettings.globalPermissionGrants.allow when that file exists, and its ready detail says the app reads it at once. harness-antigravity.md states the verified surfaces and platforms, the Windows hooks path, the app's grant file, the default sandbox in the app and IDE, and late answers after a closed IDE; one guidance-change note says the same. Harness setup and domain terms are otherwise unchanged."
+  "reason": "Antigravity conversations get a Session Attendant on macOS: Session Notes and post-delivery Answer Edits are handed in at the conversation's next model call (PreInvocation, marked for the native launcher's fast path), an idle Orca chat is woken with the existing self-addressed Notifai wake mail, and a chat Orca stopped while idle is held as stopped (out of reach, accepting notes) and woken the same way; a terminal conversation takes them only while working. In an Orca chat a waiting question no longer holds the Stop: a background owner stages the answer as a Session Input delivered the same way, or with the User's next prompt; the terminal, the Antigravity app and the IDE keep the held Stop because their hooks cannot reach agy agentapi. A Stop answer closes with deliver while the attendant holds the lease, so it stays editable. The Antigravity harness reference says where answers, notes and edits arrive in each surface and what the wake mail is; the capability text and HARNESSES.md say the same; doctor names why an Antigravity conversation takes no notes; the injected note text, acknowledgement rules, wake text and harness setup are unchanged; no domain terms changed. One guidance-change note tells agents this."
 }

@@ -33,18 +33,23 @@ conversation, and the answer continues that conversation.
 
 ## Questions and replies
 
-After `notifai ask --wait`, end your turn. Antigravity's Stop hook holds the
-conversation at the end of the turn, through the whole answer window, and
-continues this same conversation with the answer. The same happens after
+After `notifai ask --wait`, end your turn; the same applies after
 `notifai ask` once the turn ends. Act on the answer as its instruction says,
-acknowledging it first.
+acknowledging it first. A long answer arrives as a
+`notifai replies <request_id> --json` instruction: read the complete result
+and run its `acknowledgement_command` before acting.
 
-While the hook holds the turn, Antigravity, or the client hosting `agy acp`,
-shows the conversation as working. A message the User types meanwhile queues
-until the wait ends. Esc, or stopping the turn in the client, ends the wait;
-the answer then arrives with the User's next prompt in this conversation. A long answer arrives as a `notifai replies <request_id> --json`
-instruction: read the complete result and run its `acknowledgement_command`
-before acting.
+In an Orca chat, the turn ends at once and the User can keep messaging you.
+The answer reaches this conversation at its next model call: in the turn the
+User's next message starts, in your current turn if you are working, or in a
+turn started by mail from your own chat headed `Notifai wake`.
+
+In a terminal, the Antigravity app or the IDE, Antigravity's Stop hook holds
+the conversation at the end of the turn, through the whole answer window, and
+continues this same conversation with the answer. Antigravity shows the
+conversation as working meanwhile, and a message the User types queues until
+the wait ends. Esc, or stopping the turn, ends the wait; the answer then
+arrives with the User's next prompt in this conversation.
 
 Keep Antigravity running while a question is pending. If it closes first,
 the answer arrives with the conversation's next turn; the IDE resumes an
@@ -61,8 +66,11 @@ a client's instructions say to use `ask_question`.
 
 ## Session Notes and Answer Edits
 
-Antigravity offers no route for Session Notes or post-delivery Answer Edits,
-and devices do not show whether its conversations are running.
+A Session Note or post-delivery Answer Edit reaches the conversation at its
+next model call; acknowledge it as the Notifai guidance says. In an Orca chat,
+an idle conversation first gets mail from its own chat headed `Notifai wake`:
+the input arrives with the turn that wake starts. In a terminal, the User can
+send them only while the conversation is working.
 
 ## Command approval
 

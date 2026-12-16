@@ -633,6 +633,13 @@ function answerCloseDisposition(
   // queues require a claim before writing, so preserve its selection at close.
   if ((ctx.harness === 'openclaw' || ctx.harness === 'hermes' || ctx.harness === 'grok') && route.kind === 'session-queue') return () => 'deliver'
   const claims = ctx.answerClaims
+  // Antigravity's answer is the Stop hook's own stdout, which no claim can
+  // cover. While its Session Attendant holds the lease (so an Answer Edit can
+  // follow), the close still selects delivery; the write is recorded as handed
+  // off after the fact, and the service holds every edit until then.
+  if (ctx.harness === 'antigravity' && route.kind === 'hook-continuation' && claims !== undefined) {
+    return () => claims.lease() != null ? 'deliver' : undefined
+  }
   if (!claimableRoute(route) || claims === undefined) return () => undefined
   // A native form writes only a selected answer, and it may be answered
   // before the attendant's first lease exchange: decided by the question's
@@ -1384,9 +1391,9 @@ export async function runEscalationWaiter(
       hardDeadlineAt,
       options.route,
       // After admission the Stop hook hands the answer window to a successor:
-      // Codex's detached owner, or for Claude Code the hub, whose session
+      // Codex's (or an Orca chat's Antigravity) detached owner, or for Claude Code the hub, whose session
       // child writes the inbox as the harness's own child.
-      options.recordStop !== false && ((ctx.harness === 'codex' && options.route.kind === 'session-queue') ||
+      options.recordStop !== false && (((ctx.harness === 'codex' || ctx.harness === 'antigravity') && options.route.kind === 'session-queue') ||
         (ctx.harness === 'claude-code' && options.hubHandoff === true)),
       owner,
     )
@@ -1626,6 +1633,12 @@ async function deliverAcceptedAnswers(
   const outcome: HookOutcome = { notes: [...notes, ...(delivered.notes ?? [])] }
   if (delivered.stdout !== undefined) outcome.stdout = delivered.stdout
   if (delivered.commitStdout !== undefined) outcome.commitStdout = delivered.commitStdout
+  if (route.kind === 'hook-continuation' && delivered.stdout !== undefined) {
+    // A `deliver` close selected these answers, and only this stdout writes
+    // them: record them handed off once it is out, so their edits follow.
+    const selected = unclaimedSelectedAnswers(sessionId, ctx.env, answered)
+    if (selected.length > 0) outcome.afterOutput = () => reportHandedOffAfterTheFact(ctx, sessionId, selected)
+  }
   if (delivered.log !== undefined) outcome.log = delivered.log
   if (route.kind === 'session-queue' && delivered.acknowledgement === 'delivered') {
     outcome.settlementRequired = pendingList(readSessionState(sessionId, ctx.env)).length > 0

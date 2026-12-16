@@ -132,17 +132,26 @@ const GROK_CAPABILITY: HarnessCapability = {
  * Antigravity runs hooks synchronously and its Stop contract can re-enter the
  * loop: `{"decision":"continue","reason":...}` injects the reason as a system
  * message into the same conversation. Proven live on the Antigravity CLI
- * (`agy` 1.5.30-1.5.31, macOS): a Stop declaring the full answer window was
- * held past ten minutes and its continuation reached the model; the next Stop
- * reports `continuationActive`. While the Stop waits, messages typed in the
- * terminal queue behind it, and Esc kills the hook; the prompt hook
- * (PreInvocation, first model call of a turn) then hands a later answer in.
+ * (`agy` 1.5.30-1.5.32, macOS).
+ *
+ * In an Orca chat (`agy acp`) the conversation's Session Attendant can start a
+ * turn by mailing the chat, so a waiting question never holds the turn: the
+ * Stop returns at once, a background owner waits through the answer window and
+ * stages the answer as a Session Input, handed in at the next model call
+ * (PreInvocation) while the conversation works, with a wake mail when it is
+ * idle or Orca stopped it, or with the User's next prompt if that comes first.
+ * In the terminal there is no such wake: a Stop declaring the full answer
+ * window holds the turn, messages typed meanwhile queue behind it, and Esc
+ * kills the hook; the next prompt then hands a later answer in. Either way the
+ * answer is claimed or closed with `deliver` while the attendant holds the
+ * lease, so it stays editable; the edit reaches the conversation at its next
+ * model call.
  */
 const ANTIGRAVITY_CAPABILITY: HarnessCapability = {
   stopContinuation: 'decision-block',
-  deliveryRoutes: ['hook-continuation', 'hold-for-next-turn'],
+  deliveryRoutes: ['session-queue', 'hook-continuation', 'hold-for-next-turn'],
   deliveryContract:
-    'the Stop hook holds the turn through the complete answer window and returns the answer as a `continue` decision in this same conversation, in the terminal and under an `agy acp` client alike; messages typed meanwhile queue behind it, and Esc or stopping the turn ends the wait, after which the answer arrives with the next prompt; a subagent\'s question continues the conversation that started it',
+    'in an Orca chat the Stop hook returns at once and the answer is handed in at the conversation\'s next model call, the attendant waking an idle chat or one Orca stopped, or with the User\'s next prompt if that comes first; in the terminal the Stop hook holds the turn through the complete answer window and returns the answer as a `continue` decision in this same conversation, messages typed meanwhile queue behind it, and Esc ends the wait, after which the answer arrives with the next prompt; a subagent\'s question continues the conversation that started it',
 }
 
 export const HERMES_CLASSIC_CLI_QUESTION_CAPABILITY: HarnessCapability = {

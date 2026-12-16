@@ -48,6 +48,10 @@ export interface HookEnvelope {
   grok_incarnation_key?: string
   /** Private detached-observer handoff: the Grok process that ran the starting hook. */
   grok_host?: { pid: number; start: string; role: 'session' | 'leader' }
+  /** Private detached-observer handoff; must match the current local key. */
+  antigravity_incarnation_key?: string
+  /** Private detached-observer handoff: the `agy` process that ran the starting hook. */
+  antigravity_host?: { pid: number; start: string; kind: 'acp' | 'terminal' }
   promptId?: string
   subagentType?: string
   subagentId?: string

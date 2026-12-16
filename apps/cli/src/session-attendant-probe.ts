@@ -63,6 +63,13 @@ export function attendantSupport(
       ? { supported: true }
       : { supported: false, reason: `openclaw-${platform}-unproven` }
   }
+  if (harness === 'antigravity') {
+    // A retained observer started by a native hook watches the `agy` process
+    // (`antigravity-attendant.ts`); proven on macOS only.
+    return platform === 'darwin'
+      ? { supported: true }
+      : { supported: false, reason: `antigravity-${platform}-unproven` }
+  }
   if (harness === 'hermes') {
     // The local classic CLI plugin owns an in-process writer and its child.
     // Python select() cannot watch that pipe on Windows.

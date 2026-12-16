@@ -14,7 +14,7 @@ What Notifai does in each agent harness. For commands and setup, see
 | OpenClaw | Yes | Yes | Yes | Yes |
 | Hermes | Yes | Yes | Yes | Yes |
 | Grok | Yes | Yes | Partly | Partly |
-| Antigravity CLI | Yes | Yes | No | No |
+| Antigravity CLI | Yes | Yes | Partly | Partly |
 
 **Send notes** means you can steer a running agent with a short message from
 your phone. **Shows who's running** means your devices show whether each Agent
@@ -105,11 +105,23 @@ Orca asks you to stop background tasks before clearing a bot chat. Stop the
 Notifai monitor before using `/clear`. Closing the bot tab leaves the
 conversation running in Activity.
 
-**Antigravity.** Verified with the Antigravity CLI (`agy`) on macOS. When the agent
-asks, the conversation waits at the end of its turn and carries on with your
-answer. A message you type meanwhile waits behind it; press Esc to stop
-waiting, and your answer then arrives with your next message. Notes and answer
-edits are not available, and your devices do not show whether its
+**Antigravity.** Verified with the Antigravity CLI (`agy`) on macOS. In an Orca
+chat, a question never holds the conversation: its turn ends, you can keep
+messaging the agent, and your answer arrives like a note. In a terminal, the
+Antigravity app or the IDE, when the agent asks, the conversation waits at the
+end of its turn and carries on with your answer. A message you type meanwhile waits behind it; press Esc to
+stop waiting, and your answer then arrives with your next message.
+
+In an Orca chat, answers, notes and answer edits reach an Antigravity
+conversation whether it is working or idle. A working conversation gets them
+at its next step, and so does the turn your own next message starts. An idle
+one gets a short wake from Notifai, which shows in the chat as mail from the
+chat itself. When Orca stops an idle chat, your devices show it
+out of reach and still take notes; the wake starts it again. In a terminal,
+notes and answer edits reach a conversation only while it is working; between
+turns your devices offer none. Your devices show a conversation running while
+its `agy` process runs. In the Antigravity app and the IDE, notes and answer
+edits are not available yet, and your devices do not show whether those
 conversations are running.
 
 ## What setup installs

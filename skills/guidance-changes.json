@@ -1,5 +1,5 @@
 {
-  "current": "6ebc910beda015bbf299ca5196a323b52218e338a06d17d5d9f7d81f917501ed",
+  "current": "f64f91744d7d3a7d3e334225087a910859dacd9d50fa0d9c2205cc45c76d8fca",
   "releases": [
     {
       "digest": "3e47b01bc6bbfb43e910c660b9964fab6459d75148c3c02dcbcd0be64cfb2963",
@@ -520,6 +520,10 @@
     {
       "digest": "6ebc910beda015bbf299ca5196a323b52218e338a06d17d5d9f7d81f917501ed",
       "note": "Antigravity: verified in the Antigravity app and the Antigravity IDE's agent on macOS, and on Linux and Windows the installed hooks run as the CLI starts them. Session start now points an Antigravity conversation at Antigravity's own copy of the Notifai skill, which the app reads without asking. `notifai init --antigravity-commands` also lets the Antigravity app run Notifai's commands without asking, and the Antigravity reference says to run Notifai commands outside the app's default terminal sandbox from the start."
+    },
+    {
+      "digest": "f64f91744d7d3a7d3e334225087a910859dacd9d50fa0d9c2205cc45c76d8fca",
+      "note": "Antigravity conversations now take Session Notes and Answer Edits, and your devices show whether they are running. In an Orca chat a question no longer holds the conversation: its turn ends, the User can keep messaging you, and the answer arrives like a note, at your next model call or with mail from your own chat headed Notifai wake. In a terminal the Stop still holds the turn for the answer, and notes arrive only while the conversation is working."
     }
   ]
 }

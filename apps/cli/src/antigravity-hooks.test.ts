@@ -147,10 +147,10 @@ describe('Antigravity callbacks', () => {
       event: 'user-prompt-submit',
       envelope: expect.objectContaining({ session_id: 'c-1', cwd: '/work', prompt: 'Fix it', transcript_path: '/t.jsonl' }),
     })
-    expect(antigravityHookEnvelope('user-prompt-submit', { ...base, invocationNum: 1 } as never)).toEqual({ skip: 'antigravity-continuation-model-call' })
+    expect(antigravityHookEnvelope('user-prompt-submit', { ...base, invocationNum: 1 } as never)).toEqual({ skip: 'antigravity-continuation-model-call', sessionId: 'c-1' })
     expect(antigravityHookEnvelope('stop', { ...base, terminationReason: 'NO_TOOL_CALL', continuationActive: true } as never))
       .toEqual({ event: 'stop', envelope: expect.objectContaining({ session_id: 'c-1', stop_hook_active: true }) })
-    expect(antigravityHookEnvelope('stop', { ...base, terminationReason: 'USER_CANCELED' } as never)).toEqual({ skip: 'antigravity-stop-cannot-continue' })
+    expect(antigravityHookEnvelope('stop', { ...base, terminationReason: 'USER_CANCELED' } as never)).toEqual({ skip: 'antigravity-stop-cannot-continue', sessionId: 'c-1' })
     expect(antigravityHookEnvelope('session-start', { cwd: '/work' } as never)).toEqual({ skip: 'antigravity-session-identity-unavailable' })
     const toolCall = { id: 'call_1', name: 'ask_question', args: { questions: [{ question: 'Tea?', options: ['Tea', 'Coffee'], is_multi_select: false }] } }
     expect(antigravityHookEnvelope('pre-tool-use', { ...base, toolCall } as never)).toEqual({

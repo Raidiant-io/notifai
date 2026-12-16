@@ -169,9 +169,14 @@ export interface SessionAttendantOptions {
    * while this attendant still holds the lease. `ended` when Notifai can no
    * longer deliver into the session at all (its integration was removed from a
    * host that keeps running), so its questions expire; `withdrawn` when another
-   * attendant can still reach it. Undefined keeps the default for the reason.
+   * attendant can still reach it. `stopped` when the harness stopped without
+   * the User closing it and its host can reopen it in place: a service that
+   * offers `session_stopped_hold` then holds Session Notes and post-read Answer
+   * Edits, and the result's `held` lets the caller keep watching them. Without
+   * that service feature, or without a lease, it reports `withdrawn` instead.
+   * Undefined keeps the default for the reason.
    */
-  finalState?: (reason: AttendantExitReason) => Promise<'ended' | 'withdrawn' | undefined>
+  finalState?: (reason: AttendantExitReason) => Promise<'ended' | 'withdrawn' | 'stopped' | undefined>
   probeIntervalMs?: number
   waitSeconds?: number
 }
@@ -192,7 +197,18 @@ export interface AttendantHandle {
 export interface AttendantResult {
   reason: AttendantExitReason
   /** Whether a final report was attempted. */
-  reported: 'ended' | 'withdrawn' | null
+  reported: 'ended' | 'withdrawn' | 'stopped' | null
+  /** The stopped session this incarnation still holds, when the service took `stopped`. */
+  held?: StoppedHold
+}
+
+/** A stopped Agent Session this incarnation holds at the service. */
+export interface StoppedHold {
+  client: ApiClient
+  incarnation: string
+  generation: number
+  /** The service's answer to `stopped`: what it holds for the session now. */
+  response: Extract<AttendanceResponse, { status: 'stopped' }>
 }
 
 /** Runs one Session Attendant until its session ends or a gate fails. */
@@ -646,13 +662,33 @@ export async function runSessionAttendant(options: SessionAttendantOptions): Pro
   await probeLoop
   const reason = exit ?? 'signal'
   let reported: AttendantResult['reported'] = null
-  let decided: 'ended' | 'withdrawn' | undefined
+  let held: StoppedHold | undefined
+  let decided: 'ended' | 'withdrawn' | 'stopped' | undefined
   try {
     decided = await options.finalState?.(reason)
   } catch {
     decided = undefined
   }
-  const final = decided ?? finalReport(reason)
+  if (decided === 'stopped') {
+    // Only the lease holder may report a stop, and only to a service that holds for it.
+    const client = generation === null || !networkStarted ? null : leaseClient ?? safeClient(options)
+    const bound = AbortSignal.timeout(ATTENDANT_FINAL_REPORT_MS)
+    try {
+      const offered = client !== null &&
+        (await abortable(client.compatibility(), bound)).server_capabilities.includes('session_stopped_hold')
+      const response = offered
+        ? await client!.attend(options.sessionId, { incarnation, generation: generation!, state: 'stopped' }, { waitSeconds: 0, signal: bound })
+        : null
+      if (response?.status === 'stopped') {
+        reported = 'stopped'
+        held = { client: client!, incarnation, generation: response.generation, response }
+      }
+    } catch {
+      // Without the stop recorded, the ordinary report below still runs.
+    }
+    if (held === undefined) decided = 'withdrawn'
+  }
+  const final = held !== undefined ? null : decided === 'stopped' ? 'withdrawn' : decided ?? finalReport(reason)
   if (networkStarted && final !== null && (final === 'ended' || generation !== null)) {
     const client = leaseClient ?? safeClient(options)
     if (client !== null) {
@@ -691,7 +727,7 @@ export async function runSessionAttendant(options: SessionAttendantOptions): Pro
     ...(reported === null ? {} : { reported }),
     ...(generation === null ? {} : { generation }),
   })
-  return { reason, reported }
+  return { reason, reported, ...(held === undefined ? {} : { held }) }
 }
 
 /** Which final state a way of ending reports, if any. */

@@ -63,6 +63,7 @@ import { argvFlagNames } from './logging.js'
 import { QUESTION_SETTLEMENT_INPUT_ENV } from './question-settlement-process.js'
 import { settleBeforeExit } from './exit-work.js'
 import { GROK_ATTEND_INPUT_ENV } from './grok-attendant.js'
+import { ANTIGRAVITY_ATTEND_INPUT_ENV } from './antigravity-attendant.js'
 import { admitNativeCommand, portableNativeReport, type NativeAdmission } from './native-command-admission.js'
 import { resumeAttendantCommand } from './attendant-update.js'
 import { buildIdentity } from './distribution.js'
@@ -1086,8 +1087,10 @@ export function buildProgram(deps: CommandDeps, options: BuildProgramOptions = {
         return
       }
       const harness = HOOK_INSTALLABLE_HARNESSES.find((candidate) => candidate === opts.harness)
-      const inputKey = event === 'attend' && harness === 'grok' ? GROK_ATTEND_INPUT_ENV : QUESTION_SETTLEMENT_INPUT_ENV
-      const detached = event === 'question-settlement' || event === 'question-submission' || (event === 'attend' && harness === 'grok')
+      const inputKey = event === 'attend' && harness === 'grok' ? GROK_ATTEND_INPUT_ENV
+        : event === 'attend' && harness === 'antigravity' ? ANTIGRAVITY_ATTEND_INPUT_ENV : QUESTION_SETTLEMENT_INPUT_ENV
+      const detached = event === 'question-settlement' || event === 'question-submission' ||
+        (event === 'attend' && (harness === 'grok' || harness === 'antigravity'))
       const settlementInput = deps.env[inputKey]
       if (detached) delete deps.env[inputKey]
       exit(await runners.hookRun(

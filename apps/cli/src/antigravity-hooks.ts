@@ -16,8 +16,9 @@
  * - SessionStart and PreInvocation output `injectSteps` system messages that
  *   reach the model. Output is parsed strictly: an unknown key voids it.
  * - PreInvocation runs before every model call; `invocationNum` is 0 only for
- *   the first call of a turn the User started. A Stop continuation's model
- *   call is 1 or more.
+ *   the first call of a turn the User started (or a wake started). A Stop
+ *   continuation's model call is 1 or more. Every one of them can hand a
+ *   Session Message in (`antigravity-attendant.ts`).
  * - A Stop handler declaring a long timeout is held for it, and
  *   `{"decision":"continue","reason":...}` re-enters the same conversation
  *   with the reason as a system message; the next Stop reports
@@ -191,15 +192,17 @@ const text = (value: unknown): string | undefined =>
  * ordinary turn end: a cancelled, failed or capped turn cannot continue.
  */
 export function antigravityHookEnvelope(event: string, input: HookEnvelope):
-  { envelope: HookEnvelope; event: string } | { skip: AntigravitySkip } {
+  { envelope: HookEnvelope; event: string } | { skip: AntigravitySkip; sessionId?: string } {
   const native = input as HookEnvelope & Record<string, unknown>
   const conversationId = text(native['conversationId'])
   if (conversationId === undefined) return { skip: 'antigravity-session-identity-unavailable' }
   const root = text(native['rootConversationId'])
   const child = root !== undefined && root !== conversationId
   if (child && event !== 'session-start' && event !== 'pre-tool-use') return { skip: 'antigravity-child-conversation' }
-  if (event === 'user-prompt-submit' && native['invocationNum'] !== 0) return { skip: 'antigravity-continuation-model-call' }
-  if (event === 'stop' && native['terminationReason'] !== 'NO_TOOL_CALL') return { skip: 'antigravity-stop-cannot-continue' }
+  // The conversation's own later model call, or its turn ending without a
+  // continuation: no lifecycle, but staged input and activity still apply.
+  if (event === 'user-prompt-submit' && native['invocationNum'] !== 0) return { skip: 'antigravity-continuation-model-call', sessionId: conversationId }
+  if (event === 'stop' && native['terminationReason'] !== 'NO_TOOL_CALL') return { skip: 'antigravity-stop-cannot-continue', sessionId: conversationId }
   const workspaces = Array.isArray(native['workspacePaths']) ? native['workspacePaths'] : []
   const cwd = text(native['cwd']) ?? workspaces.map(text).find((path) => path !== undefined)
   const prompt = text(native['lastUserInput'])
