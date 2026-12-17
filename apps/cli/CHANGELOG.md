@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [14.10.1](https://github.com/Raidiant-io/notifai/compare/v14.10.0...v14.10.1) (2026-12-17)
+
+### Bug Fixes
+
+* On macOS, answers can wake an idle Antigravity chat in Orca again without another message from you. Notifai retries if Orca cannot identify the chat at first.
+* Notes and answer edits work again in Antigravity and Grok chats when the Orca CLI omits the chat identity.
+
 ## [14.10.0](https://github.com/Raidiant-io/notifai/compare/v14.9.1...v14.10.0) (2026-12-16)
 
 ### Features
