@@ -13,9 +13,9 @@
  * checked independently of the inherited environment before the route turns
  * on and again before every wake:
  *
- * - Orca: asked as this Grok session (`ORCA_AGENT_SESSION_ID=<native id>`),
- *   Orca refuses a provider's own session id and names the chat whose current
- *   provider session it is. That chat must be the one in the environment.
+ * - Orca: verify the exact local chat, provider and current session with
+ *   the runtime. Older hosts without these calls can still name the chat
+ *   through the CLI's provider-id refusal.
  * - T3 Code: the server in `userdata/server-runtime.json` is the Grok
  *   process's parent, and T3's own record names exactly one live thread
  *   (not archived or deleted) whose active provider thread is this session.
@@ -29,6 +29,7 @@ import path from 'node:path'
 import { readT3GrokThread, type T3GrokThread } from './host-title-store.js'
 import type { Logger } from './logging.js'
 import { processAncestry } from './process-ancestry.js'
+import { orcaChatBinding, orcaReopenFacts, type OrcaChatReach } from './reopen-orca-chat.js'
 import { pidExists } from './process-identity.js'
 import { inputWakeToken, isSessionInputWake } from './session-inputs.js'
 
@@ -56,6 +57,7 @@ export interface RunResult { code: number | null; stdout: string; stderr: string
 /** What the route asks of the machine; tests replace it. */
 export interface GrokHostSystem {
   run(command: string, args: readonly string[], options: { env: NodeJS.ProcessEnv; input?: string; signal?: AbortSignal }): Promise<RunResult>
+  orcaReach(chat: string, sessionId: string, harness: 'antigravity' | 'grok'): Promise<OrcaChatReach | 'unsupported'>
   executable(file: string): boolean
   /** The T3 Code server pid its data directory records, when that process runs. */
   t3ServerPid(home: string): number | null
@@ -88,6 +90,11 @@ export function systemGrokHostSystem(env: NodeJS.ProcessEnv): GrokHostSystem {
       })
       child.stdin?.end(options.input ?? '')
     }),
+    orcaReach: async (chat, sessionId, harness) => {
+      const facts = orcaReopenFacts(env, process.platform)
+      if (facts === null || facts.chat !== chat) return 'unavailable'
+      return orcaChatBinding(facts, sessionId, harness)
+    },
     executable: isExecutable,
     t3ServerPid: (home) => {
       try {
@@ -184,8 +191,13 @@ export type GrokHostRefusal = { unavailable: GrokHostUnavailable; definite: bool
  * T3 Code must be its parent.
  */
 export async function verifyGrokHostRoute(candidate: GrokHostCandidate, sessionId: string, hostPid: number,
-  env: NodeJS.ProcessEnv, system: GrokHostSystem): Promise<GrokHostRoute | GrokHostRefusal> {
+  env: NodeJS.ProcessEnv, system: GrokHostSystem, harness: 'antigravity' | 'grok' = 'grok'): Promise<GrokHostRoute | GrokHostRefusal> {
   if (candidate.kind === 'orca-chat') {
+    const reach = await system.orcaReach(candidate.chat, sessionId, harness)
+    if (reach === 'open') return candidate
+    if (reach !== 'unsupported') {
+      return { unavailable: 'orca-chat-binding-unverified', definite: reach !== 'unavailable' }
+    }
     const chat = await orcaChatOfNative(candidate.cli, env, sessionId, system)
     return chat === candidate.chat ? candidate : { unavailable: 'orca-chat-binding-unverified', definite: chat !== null }
   }
@@ -201,7 +213,7 @@ export async function verifyGrokHostRoute(candidate: GrokHostCandidate, sessionI
 /** How long a starting session may take to appear in its host's record. */
 export const GROK_ROUTE_STARTUP_MS = 20_000
 const GROK_ROUTE_STARTUP_RETRY_MS = 1_000
-/** How often a running route is checked again: T3 Code's record is a local read, Orca's answer a CLI run. */
+/** How often a running route is checked again: T3 Code's record is a local read, Orca's answer a runtime lookup. */
 export const GROK_ROUTE_RECHECK_MS: Readonly<Record<GrokHostRoute['kind'], number>> = { 'orca-chat': 15_000, 't3-thread': 5_000 }
 
 /**
@@ -209,29 +221,35 @@ export const GROK_ROUTE_RECHECK_MS: Readonly<Record<GrokHostRoute['kind'], numbe
  * conversation away while the Grok process lives on (a T3 Code thread
  * archived, an Orca chat that moved the session): once the host definitively
  * says so, `lost()` names why and the attendant stops taking notes it could
- * no longer wake for. A host that cannot be asked loses nothing.
+ * no longer wake for. A silent Orca can still recover on a later check.
  */
 export class GrokHostRouteWatch {
   private lostReason: GrokHostUnavailable | null = null
   private checking = false
   private checkedAt: number
 
-  private constructor(readonly route: GrokHostRoute, private readonly verify: () => Promise<GrokHostRoute | GrokHostRefusal>,
+  get route(): GrokHostRoute | null { return this.lostReason === null ? this.verified : null }
+
+  private constructor(private verified: GrokHostRoute | null, private readonly verify: () => Promise<GrokHostRoute | GrokHostRefusal>,
     private readonly now: () => number) {
     this.checkedAt = now()
   }
 
   /**
    * Verify a starting session, retrying while its host may still be recording
-   * it. The last refusal when it never verifies.
+   * it. Antigravity has no alternative idle route, so keep watching after
+   * an inconclusive startup. No notes or wakes until the first verification.
    */
   static async start(verify: () => Promise<GrokHostRoute | GrokHostRefusal>, now: () => number, sleep: (ms: number) => Promise<void>,
-    startupMs = GROK_ROUTE_STARTUP_MS): Promise<GrokHostRouteWatch | GrokHostRefusal> {
+    startupMs = GROK_ROUTE_STARTUP_MS, onTimeout: 'stop' | 'retry-orca' = 'stop'): Promise<GrokHostRouteWatch | GrokHostRefusal> {
     const until = now() + startupMs
     for (;;) {
       const result = await verify()
       if ('kind' in result) return new GrokHostRouteWatch(result, verify, now)
-      if (now() >= until) return result
+      if (now() >= until) {
+        return onTimeout === 'retry-orca' && !result.definite && result.unavailable === 'orca-chat-binding-unverified'
+          ? new GrokHostRouteWatch(null, verify, now) : result
+      }
       await sleep(GROK_ROUTE_STARTUP_RETRY_MS)
     }
   }
@@ -241,14 +259,19 @@ export class GrokHostRouteWatch {
   /** Take a fresh answer, as a wake does just before it is sent: the route, or null. */
   observe(result: GrokHostRoute | GrokHostRefusal): GrokHostRoute | null {
     this.checkedAt = this.now()
-    if ('kind' in result) return this.lostReason === null ? result : null
-    if (result.definite) this.lostReason ??= result.unavailable
+    if (this.lostReason !== null) return null
+    if ('kind' in result) {
+      this.verified = result
+      return result
+    }
+    if (result.definite) this.lostReason = result.unavailable
+    else if (result.unavailable === 'orca-chat-binding-unverified') this.verified = null
     return null
   }
 
   /** Check again when due; never more than one check at a time. */
   async poll(): Promise<void> {
-    if (this.lostReason !== null || this.checking || this.now() - this.checkedAt < GROK_ROUTE_RECHECK_MS[this.route.kind]) return
+    if (this.lostReason !== null || this.checking || this.now() - this.checkedAt < GROK_ROUTE_RECHECK_MS[this.verified?.kind ?? 'orca-chat']) return
     this.checking = true
     try { this.observe(await this.verify()) } catch { this.checkedAt = this.now() } finally { this.checking = false }
   }

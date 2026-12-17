@@ -25,6 +25,7 @@ function system(replies: RunResult[], overrides: Partial<GrokHostSystem> = {}): 
       calls.push({ command, args, env: options.env, ...(options.input === undefined ? {} : { input: options.input }) })
       return replies.shift() ?? { code: 1, stdout: '', stderr: 'no reply scripted' }
     },
+    orcaReach: async () => 'unsupported',
     executable: any,
     t3ServerPid: () => 500,
     parentOf: () => 500,
@@ -77,7 +78,7 @@ describe('grokHostCandidate', () => {
 
 describe('verifyGrokHostRoute', () => {
   it('turns the Orca route on only when Orca names this chat for the Grok session', async () => {
-    const host = system([providerRefusal(CHAT)])
+    const host = system([providerRefusal(CHAT)], { orcaReach: async () => 'unsupported' })
     expect(await verifyGrokHostRoute({ kind: 'orca-chat', chat: CHAT, cli: ORCA_CLI }, NATIVE, 42, orcaChat, host))
       .toEqual({ kind: 'orca-chat', chat: CHAT, cli: ORCA_CLI })
     // Asked as the Grok session itself, never as the chat the environment claims.
@@ -99,6 +100,31 @@ describe('verifyGrokHostRoute', () => {
     expect(await verifyGrokHostRoute(route, NATIVE, 42, orcaChat, system([live]))).toEqual({ unavailable: 'orca-chat-binding-unverified', definite: false })
     expect(await verifyGrokHostRoute(route, NATIVE, 42, orcaChat, system([{ code: 1, stdout: 'not json', stderr: '' }])))
       .toEqual({ unavailable: 'orca-chat-binding-unverified', definite: false })
+  })
+
+  it.each(['antigravity', 'grok'] as const)('checks the live %s chat even when status has no caller', async harness => {
+    const route = { kind: 'orca-chat' as const, chat: CHAT, cli: ORCA_CLI }
+    const host = system([{ code: 0, stdout: '{"ok":true,"result":{}}', stderr: '' }], {
+      orcaReach: async (chat, id, provider) => chat === CHAT && id === NATIVE && provider === harness ? 'open' : 'replaced',
+    })
+    expect(await verifyGrokHostRoute(route, NATIVE, 42, orcaChat, host, harness)).toEqual(route)
+    expect(host.calls).toHaveLength(0)
+  })
+
+  it.each(['replaced', 'closed', 'empty'] as const)('never overrides a chat marked %s with an older CLI answer', async reach => {
+    const route = { kind: 'orca-chat' as const, chat: CHAT, cli: ORCA_CLI }
+    const host = system([providerRefusal(CHAT)], { orcaReach: async () => reach })
+    expect(await verifyGrokHostRoute(route, NATIVE, 42, orcaChat, host, 'antigravity'))
+      .toEqual({ unavailable: 'orca-chat-binding-unverified', definite: true })
+    expect(host.calls).toHaveLength(0)
+  })
+
+  it('does not trust stale CLI evidence when the runtime cannot confirm the provider', async () => {
+    const route = { kind: 'orca-chat' as const, chat: CHAT, cli: ORCA_CLI }
+    const host = system([providerRefusal(CHAT)], { orcaReach: async () => 'unavailable' })
+    expect(await verifyGrokHostRoute(route, NATIVE, 42, orcaChat, host, 'antigravity'))
+      .toEqual({ unavailable: 'orca-chat-binding-unverified', definite: false })
+    expect(host.calls).toHaveLength(0)
   })
 
   it('needs the T3 server to be the Grok process parent and one live thread', async () => {
@@ -137,6 +163,27 @@ describe('GrokHostRouteWatch', () => {
     expect((watch as GrokHostRouteWatch).route).toEqual(route)
     const never = await GrokHostRouteWatch.start(async () => lost, c.now, c.sleep, 5_000)
     expect(never).toEqual(lost)
+  })
+
+  it('keeps checking a silent Orca after startup without granting a route prematurely', async () => {
+    const c = clock()
+    const chat = { kind: 'orca-chat' as const, cli: ORCA_CLI, chat: CHAT }
+    let reply: GrokHostRoute | GrokHostRefusal = { unavailable: 'orca-chat-binding-unverified', definite: false }
+    const watch = await GrokHostRouteWatch.start(async () => reply, c.now, c.sleep, 0, 'retry-orca')
+    if (!(watch instanceof GrokHostRouteWatch)) throw Error('stopped checking')
+    expect(watch.route).toBeNull()
+    reply = chat
+    c.advance(GROK_ROUTE_RECHECK_MS['orca-chat'])
+    await watch.poll()
+    expect(watch.route).toEqual(chat)
+    expect(watch.observe({ unavailable: 'orca-chat-binding-unverified', definite: false })).toBeNull()
+    expect(watch.route).toBeNull()
+    c.advance(GROK_ROUTE_RECHECK_MS['orca-chat'])
+    await watch.poll()
+    expect(watch.route).toEqual(chat)
+    expect(watch.observe({ unavailable: 'orca-chat-binding-unverified', definite: true })).toBeNull()
+    expect(watch.route).toBeNull()
+    expect(watch.observe(chat)).toBeNull()
   })
 
   it('loses the route only on a definite answer, and never gets it back', async () => {

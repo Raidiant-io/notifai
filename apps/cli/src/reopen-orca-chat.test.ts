@@ -3,21 +3,21 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { OrcaRuntime } from './orca-runtime.js'
-import { orcaChatReach, orcaReopenFacts, systemOrcaReopenHost } from './reopen-orca-chat.js'
+import { orcaChatBinding, orcaChatReach, orcaReopenFacts, systemOrcaReopenHost } from './reopen-orca-chat.js'
 import { sessionInputWake } from './session-inputs.js'
 
 const CHAT = '11111111-2222-3333-4444-555555555555'
 const NATIVE = '22222222-3333-4444-5555-666666666666'
 const facts = { chat: CHAT, cli: '/opt/orca/bin/orca', user_data: '/tmp/orca-profile' }
 
-function host({ member = CHAT, native = NATIVE, visible = true, empty = false } = {}): OrcaRuntime {
+function host({ agent = 'claude', member = CHAT, native = NATIVE, visible = true, empty = false } = {}): OrcaRuntime {
   return {
     call: async (method) => {
       if (method === 'orchestration.partyLocation') return { ok: true, result: { location: { kind: 'chat', sessionId: member } } }
       if (method === 'agentSession.history') return { ok: true, result: { page: { sessionId: CHAT, fence: 2 },
         ...(empty ? {} : { providerSession: { key: 'session_id', id: native } }) } }
       if (method === 'agent.show') {
-        return { ok: true, result: { kind: 'chat', places: visible ? [{ hostId: 'local', agent: 'claude', kind: 'chat', state: 'done' }] : [] } }
+        return { ok: true, result: { kind: 'chat', places: visible ? [{ hostId: 'local', agent, kind: 'chat', state: 'done' }] : [] } }
       }
       return { ok: false, code: 'unknown_method' }
     },
@@ -30,6 +30,11 @@ describe('Orca released chat routing', () => {
     expect(await orcaChatReach(facts, NATIVE, 'codex', host())).toBe('unavailable')
   })
 
+  it.each(['antigravity', 'grok'] as const)('requires the named local %s provider', async agent => {
+    expect(await orcaChatBinding(facts, NATIVE, agent, host({ agent }))).toBe('open')
+    expect(await orcaChatBinding(facts, NATIVE, agent, host())).toBe('unavailable')
+  })
+
   it.each([
     ['a /clear successor', { member: 'successor' }, 'replaced'],
     ['a changed provider session', { native: 'successor' }, 'replaced'],
@@ -37,6 +42,13 @@ describe('Orca released chat routing', () => {
     ['a closed tab', { visible: false }, 'closed'],
   ] as const)('does not admit %s', async (_name, change, expected) => {
     expect(await orcaChatReach(facts, NATIVE, 'claude-code', host(change))).toBe(expected)
+  })
+
+  it('distinguishes an unsupported lookup from a temporary failure without changing hub behavior', async () => {
+    const unavailable = (code: string): OrcaRuntime => ({ call: async () => ({ ok: false, code }) })
+    expect(await orcaChatBinding(facts, NATIVE, 'antigravity', unavailable('method_not_found'))).toBe('unsupported')
+    expect(await orcaChatBinding(facts, NATIVE, 'antigravity', unavailable('timeout'))).toBe('unavailable')
+    expect(await orcaChatReach(facts, NATIVE, 'claude-code', unavailable('method_not_found'))).toBe('unavailable')
   })
 
   it('records a wake address for a bot chat but declines paired-host routes', () => {

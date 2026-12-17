@@ -8,9 +8,8 @@
  *
  * Two hosts qualify, both verified live on macOS with `agy` 1.5.32:
  *
- * - An Orca chat runs `agy acp` with `ORCA_STRUCTURED_SESSION=1`. Orca, asked
- *   as this conversation (`grok-host-route.ts`), must name the chat in the
- *   environment as the one whose provider session it is. Notes are staged
+ * - An Orca chat runs `agy acp` with `ORCA_STRUCTURED_SESSION=1`. Orca must
+ *   confirm that the local chat runs this exact provider session. Notes are staged
  *   and the chat gets a content-free Notifai wake as Orca mail: an idle chat
  *   starts a turn, a busy one gets it after its current turn. A `/clear` or a
  *   deleted chat is a definite answer that ends this conversation's presence.
@@ -51,7 +50,7 @@ import { retainSessionRuntime } from './runtime-build-retention.js'
 import { runSessionAttendant, systemAttendantClock, type GateResult, type HarnessProbe, type SessionAttendantOptions, type StoppedHold } from './session-attendant.js'
 import { attendantClaimPath, attendantStatusPath, readAttendantLease, writeAttendantStatus } from './session-attendant-state.js'
 import { GrokHostRouteWatch, grokHostCandidate, sendGrokHostWake, systemGrokHostSystem, verifyGrokHostRoute, type GrokHostRoute, type GrokHostSystem } from './grok-host-route.js'
-import { hasSessionInputs, inputWakeDeferred, inputWakeOverdue, stageSessionMessages, wakeSessionInputs } from './session-inputs.js'
+import { hasSessionInputs, inputWakeDeferred, inputWakeOverdue, inputWakeRetryDeferred, stageSessionMessages, wakeSessionInputs } from './session-inputs.js'
 import { markAntigravityInputs } from './antigravity-model-call.js'
 import { readDeliveryJournal } from './session-delivery.js'
 import type { ApiClient } from './client.js'
@@ -219,16 +218,15 @@ export async function antigravityAttendHook(deps: CommandDeps, envelope: HookEnv
   }
   if (token === null) return skipped('claim-held')
   try {
-    const verifyNow = () => verifyGrokHostRoute(candidate!, sessionId, host.pid, deps.env, hostSystem)
+    const verifyNow = () => verifyGrokHostRoute(candidate!, sessionId, host.pid, deps.env, hostSystem, 'antigravity')
     const started = candidate === null ? null : await GrokHostRouteWatch.start(verifyNow, () => systemAttendantClock.monotonic(),
-      ms => systemAttendantClock.sleep(ms, new AbortController().signal).catch(() => undefined), startupMs)
+      ms => systemAttendantClock.sleep(ms, new AbortController().signal).catch(() => undefined), startupMs, 'retry-orca')
     // Orca already says this chat runs another conversation (a `/clear`).
     if (started !== null && !(started instanceof GrokHostRouteWatch) && started.definite) return skipped('session-replaced')
     const watch = started instanceof GrokHostRouteWatch ? started : null
-    const hostRoute = watch?.route ?? null
-    const unavailable = host.kind === 'terminal' ? ANTIGRAVITY_IDLE_NOTES_REASON
-      : started !== null && !(started instanceof GrokHostRouteWatch) ? started.unavailable : 'orca-chat-binding-unverified'
-    logger.info('attendant.state', hostRoute !== null ? { messages: 'host-wake', route: hostRoute.kind }
+    const ready = (): boolean => watch?.route != null
+    const unavailable = host.kind === 'terminal' ? ANTIGRAVITY_IDLE_NOTES_REASON : 'orca-chat-binding-unverified'
+    logger.info('attendant.state', ready() ? { messages: 'host-wake', route: 'orca-chat' }
       : host.kind === 'terminal' ? { messages: 'while-working' } : { messages: 'unavailable', reason: unavailable })
     const working = (): boolean => {
       const state = readSessionState(sessionId, deps.env)
@@ -283,7 +281,7 @@ export async function antigravityAttendHook(deps: CommandDeps, envelope: HookEnv
         client: connect,
         serverSupportsAttendance: async api => (await api.compatibility()).server_capabilities.includes('session_attendance'),
         // A terminal conversation is handed notes only by its own model calls.
-        acceptsMessages: hostRoute !== null ? true : host.kind === 'terminal' ? working : false,
+        acceptsMessages: host.kind === 'terminal' ? working : ready,
         messagesUnavailableReason: unavailable,
         onProbe: observed => {
           if (observed.state === 'running' && observed.activity === 'idle') idleSince ??= systemAttendantClock.monotonic()
@@ -296,12 +294,12 @@ export async function antigravityAttendHook(deps: CommandDeps, envelope: HookEnv
         overdue: { env: deps.env, harness: 'antigravity', cwd, heldAnswers: true },
         // An answer staged while the chat sits idle gets a fresh exchange,
         // whose hand-off wakes the chat, unless a wake is already on its way.
-        ...(hostRoute === null ? {} : {
+        ...(watch === null ? {} : {
           localInputPending: () => {
-            if (working()) return false
+            if (!ready() || working()) return false
             const state = readSessionState(sessionId, deps.env)
             const now = systemAttendantClock.wall()
-            return (!state.input_wake?.queued || (settledIdle() && inputWakeOverdue(state, now))) && !inputWakeDeferred(state, now) &&
+            return (!state.input_wake?.queued || (settledIdle() && inputWakeOverdue(state, now))) && !inputWakeDeferred(state, now) && !inputWakeRetryDeferred(state, now) &&
               hasSessionInputs(sessionId, deps.env, readAttendantLease(sessionId, deps.env))
           },
         }),
@@ -314,7 +312,7 @@ export async function antigravityAttendHook(deps: CommandDeps, envelope: HookEnv
           if (hasSessionInputs(sessionId, deps.env, lease)) markAntigravityInputs(sessionId, deps.env)
           // A working conversation takes them at its next model call; if the
           // turn ends first, going idle cuts the exchange and this runs again.
-          if (hostRoute === null || working() || !hasSessionInputs(sessionId, deps.env, lease)) return 'done'
+          if (watch === null || !ready() || working() || !hasSessionInputs(sessionId, deps.env, lease)) return 'done'
           await wakeSessionInputs(sessionId, deps.env, async (text, abort) => {
             // Recheck just before Orca accepts anything: the input may have
             // been read since, and the chat may have moved on.
@@ -323,13 +321,13 @@ export async function antigravityAttendHook(deps: CommandDeps, envelope: HookEnv
             if (readDeliveryJournal(sessionId, deps.env).some(entry => entry.stage === 'claimed' && entry.reported === undefined &&
               processIdentityLiveness(entry.writer) === 'alive')) return 'not-attempted'
             const checked = await verifyNow()
-            const current = watch!.observe(checked)
+            const current = watch.observe(checked)
             if (current === null) {
               logger.info('delivery.handoff', { route: 'input-wake', stage: 'host-unverified',
-                reason: 'unavailable' in checked ? checked.unavailable : 'host-route-lost', definite: watch!.lost() !== null })
+                reason: 'unavailable' in checked ? checked.unavailable : 'host-route-lost', definite: watch.lost() !== null })
               return 'not-attempted'
             }
-            if (abort.aborted || !attendant.mayWrite()) return 'not-attempted'
+            if (abort.aborted || !attendant.mayWrite() || working() || !hasSessionInputs(sessionId, deps.env, lease)) return 'not-attempted'
             return sendGrokHostWake(current, text, deps.env, hostSystem, abort, logger)
           }, logger, { unique: true, replaceLost: settledIdle, now: () => systemAttendantClock.wall() })
           return 'done'
@@ -341,12 +339,12 @@ export async function antigravityAttendHook(deps: CommandDeps, envelope: HookEnv
         // Orca stops an idle chat's `agy` and starts it again for the chat's
         // next message, mail included. While Orca still names this
         // conversation's chat, the session is stopped, not ended.
-        finalState: async reason => reason === 'harness-gone' && hostRoute !== null && watch!.lost() === null &&
-          'kind' in await verifyNow() ? 'stopped' : undefined,
+        finalState: async reason => reason === 'harness-gone' && watch !== null && watch.lost() === null &&
+          watch.observe(await verifyNow()) !== null ? 'stopped' : undefined,
       } satisfies SessionAttendantOptions)
-      if (result.held !== undefined && hostRoute !== null) {
+      if (result.held !== undefined && watch !== null) {
         await holdStoppedChat(result.held, { sessionId, env: deps.env, key: record.key, gate, logger, signalled,
-          verify: async () => watch!.observe(await verifyNow()) ?? (watch!.lost() !== null ? 'gone' : null),
+          verify: async () => watch.observe(await verifyNow()) ?? (watch.lost() !== null ? 'gone' : null),
           send: (route, text, abort) => sendGrokHostWake(route, text, deps.env, hostSystem, abort, logger),
           heartbeat: () => refreshSessionMarkers(sessionId, deps.env, Date.now(), [claimFile, attendantStatusPath(sessionId, deps.env)]) })
       }
@@ -398,15 +396,15 @@ export async function holdStoppedChat(held: StoppedHold, ctx: StoppedChatContext
   let checkedAt = systemAttendantClock.monotonic()
   let gone = false
   let failures = 0
-  // An answer staged here (the question's owner runs apart from `agy`) wakes the chat once.
-  let localWoken = false
-  const localPending = (): boolean => !localWoken && hasSessionInputs(sessionId, env, null)
+  // A local answer interrupts a quiet exchange. Recheck it on each response:
+  // a lookup failure sends nothing. wakeSessionInputs owns deduplication,
+  // transport backoff and the single replacement for an unseen wake.
+  const localPending = (): boolean => hasSessionInputs(sessionId, env, null)
   logger.info('attendant.state', { phase: 'stopped', generation: held.generation })
   while (!succeeded() && ctx.gate().ok) {
     ctx.heartbeat()
     const local = localPending()
     if (response.messages.length > 0 || local) {
-      if (local) localWoken = true
       await wakeSessionInputs(sessionId, env, async (text, abort) => {
         if (succeeded()) return 'not-attempted'
         const route = await ctx.verify()
@@ -415,9 +413,10 @@ export async function holdStoppedChat(held: StoppedHold, ctx: StoppedChatContext
           logger.info('delivery.handoff', { route: 'input-wake', stage: 'host-unverified', reason: 'stopped-chat', definite: route === 'gone' })
           return 'not-attempted'
         }
+        if (succeeded() || (response.messages.length === 0 && !localPending())) return 'not-attempted'
         return ctx.send(route, text, abort)
       }, logger, { unique: true, replaceLost: () => true, now: () => systemAttendantClock.wall() })
-      if (gone) break
+      if (gone || succeeded()) break
     }
     if (systemAttendantClock.monotonic() - checkedAt >= STOPPED_BINDING_CHECK_MS) {
       checkedAt = systemAttendantClock.monotonic()
@@ -425,7 +424,7 @@ export async function holdStoppedChat(held: StoppedHold, ctx: StoppedChatContext
     }
     // Held open while nothing newer is held; cut short when the next process starts.
     const cut = new AbortController()
-    const watcher = setInterval(() => { if (succeeded() || localPending()) cut.abort() }, STOPPED_SUCCESSOR_POLL_MS)
+    const watcher = setInterval(() => { if (succeeded() || (!local && localPending())) cut.abort() }, STOPPED_SUCCESSOR_POLL_MS)
     const startedAt = systemAttendantClock.monotonic()
     try {
       const next = await held.client.attend(sessionId,

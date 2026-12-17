@@ -41,8 +41,8 @@ export type OrcaChatReach = 'open' | 'closed' | 'replaced' | 'empty' | 'unavaila
  * provider session before using that address. A released chat still has an
  * Orca place, while an explicitly closed chat has none.
  */
-export async function orcaChatReach(chat: OrcaChatFacts, sessionId: string, harness: 'claude-code' | 'codex',
-  runtime = orcaRuntime({ ORCA_USER_DATA_PATH: chat.user_data })): Promise<OrcaChatReach> {
+export async function orcaChatBinding(chat: OrcaChatFacts, sessionId: string, harness: 'claude-code' | 'codex' | 'antigravity' | 'grok',
+  runtime = orcaRuntime({ ORCA_USER_DATA_PATH: chat.user_data })): Promise<OrcaChatReach | 'unsupported'> {
   if (runtime === null) return 'unavailable'
   const address = `orca_session_id:${chat.chat}`
   const [where, history, show] = await Promise.all([
@@ -50,12 +50,15 @@ export async function orcaChatReach(chat: OrcaChatFacts, sessionId: string, harn
     runtime.call('agentSession.history', { sessionId: chat.chat, direction: 'tail', limit: 1 }, 2_000),
     runtime.call('agent.show', { id: address }, 2_000),
   ])
-  if (!where.ok) return 'unavailable'
+  // Only hosts missing the structured lookup may use legacy CLI evidence.
+  // Never override a live but inconclusive or conflicting runtime response.
+  const unsupported = (reply: typeof where) => !reply.ok && ['method_not_found', 'unknown_method'].includes(reply.code)
+  if (!where.ok) return unsupported(where) ? 'unsupported' : 'unavailable'
   const location = where.result as { location?: { sessionId?: unknown; kind?: unknown } | null; lost?: unknown } | null
   if (location?.lost === 'chat') return 'closed'
   if (location?.location?.kind !== 'chat' || typeof location.location.sessionId !== 'string') return 'unavailable'
   if (location.location.sessionId !== chat.chat) return 'replaced'
-  if (!history.ok || !show.ok) return 'unavailable'
+  if (!history.ok || !show.ok) return unsupported(history) || unsupported(show) ? 'unsupported' : 'unavailable'
   const snapshot = history.result as {
     providerSession?: { key?: unknown; id?: unknown }; page?: { sessionId?: unknown; fence?: unknown }
   } | null
@@ -68,9 +71,18 @@ export async function orcaChatReach(chat: OrcaChatFacts, sessionId: string, harn
   const places = show.result as { kind?: unknown; places?: unknown } | null
   if (places?.kind !== 'chat' || !Array.isArray(places.places)) return 'unavailable'
   if (places.places.length === 0) return 'closed'
-  const provider = harness === 'claude-code' ? 'claude' : 'codex'
+  const provider = harness === 'claude-code' ? 'claude' : harness
   return places.places.some(place => place?.kind === 'chat' && place.hostId === 'local' && place.agent === provider)
     ? 'open' : 'unavailable'
+}
+
+/**
+ * The hub treats a host without the structured calls as unavailable.
+ */
+export async function orcaChatReach(chat: OrcaChatFacts, sessionId: string, harness: 'claude-code' | 'codex',
+  runtime?: OrcaRuntime | null): Promise<OrcaChatReach> {
+  const reach = await orcaChatBinding(chat, sessionId, harness, runtime)
+  return reach === 'unsupported' ? 'unavailable' : reach
 }
 
 /**

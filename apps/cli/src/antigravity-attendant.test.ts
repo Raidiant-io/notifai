@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { AttendanceRequestT, AttendanceResponse } from '@raidiant/notifai-protocol'
 import { antigravityHostConversation, antigravityHostOf, holdStoppedChat, recordAntigravityHostConversation, type StoppedChatContext } from './antigravity-attendant.js'
 import type { ApiClient } from './client.js'
-import { beginSessionIncarnation, lifecycleStamp } from './hook-session-state.js'
+import { beginSessionIncarnation, lifecycleStamp, updateSessionState } from './hook-session-state.js'
 import { nullLogger } from './logging.js'
 
 const chain = (...names: string[]) => names.map((name, index) => ({ pid: 100 + index, name }))
@@ -88,6 +88,36 @@ describe('a stopped Orca chat', () => {
     expect(t.sent).toHaveLength(1)
     expect(t.sent[0]).toMatch(/^Notifai wake [0-9a-f-]{36}\. /)
     expect(t.bodies.every(body => body.state === 'stopped')).toBe(true)
+  })
+
+  it('rechecks a staged answer after a stopped chat could not be verified', async () => {
+    let checks = 0
+    const t = setup(async () => ++checks === 1 ? null : route, () => {
+      beginSessionIncarnation('conv-1', t.env, { stamp: lifecycleStamp(), harnessProcess: { pid: 2222, start: 'b' } })
+    })
+    updateSessionState('conv-1', t.env, state => ({ ...state,
+      waiting_answers: [{ pending: { request_id: 'req_waiting' } } as never],
+      acknowledgement_due: [{ request_id: 'req_waiting' } as never],
+    }))
+    t.held.response.messages = []
+    let exchanges = 0
+    t.held.client.attend = async () => ++exchanges === 1
+      ? { status: 'stopped', generation: 5, message_cursor: 'c1', messages: [] }
+      : { status: 'withdrawn' }
+    await holdStoppedChat(t.held, t.ctx)
+    expect(t.sent).toHaveLength(1)
+    expect(exchanges).toBe(1)
+  })
+
+  it('coalesces repeated offers while a stopped chat is starting', async () => {
+    const t = setup(async () => route, () => undefined)
+    let exchanges = 0
+    t.held.client.attend = async () => ++exchanges === 1
+      ? { ...t.held.response, message_cursor: 'c1' }
+      : { status: 'withdrawn' }
+    await holdStoppedChat(t.held, t.ctx)
+    expect(t.sent).toHaveLength(1)
+    expect(exchanges).toBe(2)
   })
 
   it('ends the session when Orca no longer has the conversation in that chat', async () => {

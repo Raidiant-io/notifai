@@ -1,5 +1,5 @@
 {
-  "current": "f64f91744d7d3a7d3e334225087a910859dacd9d50fa0d9c2205cc45c76d8fca",
+  "current": "af501a0490789aae240163dbd5f4ef221eedfdf181eaa3472f1745ba0a9f968c",
   "releases": [
     {
       "digest": "3e47b01bc6bbfb43e910c660b9964fab6459d75148c3c02dcbcd0be64cfb2963",
@@ -524,6 +524,10 @@
     {
       "digest": "f64f91744d7d3a7d3e334225087a910859dacd9d50fa0d9c2205cc45c76d8fca",
       "note": "Antigravity conversations now take Session Notes and Answer Edits, and your devices show whether they are running. In an Orca chat a question no longer holds the conversation: its turn ends, the User can keep messaging you, and the answer arrives like a note, at your next model call or with mail from your own chat headed Notifai wake. In a terminal the Stop still holds the turn for the answer, and notes arrive only while the conversation is working."
+    },
+    {
+      "digest": "af501a0490789aae240163dbd5f4ef221eedfdf181eaa3472f1745ba0a9f968c",
+      "note": "Orca chats can again receive answers and notes when the Orca CLI omits the caller. Keep using the same question and acknowledgement commands."
     }
   ]
 }
