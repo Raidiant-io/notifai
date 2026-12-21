@@ -6,25 +6,11 @@
  * parent is the `agy` process that hosts the conversation; the conversation is
  * running while that process lives and still holds it.
  *
- * Two hosts qualify, both verified live on macOS with `agy` 1.5.32:
- *
- * - An Orca chat runs `agy acp` with `ORCA_STRUCTURED_SESSION=1`. Orca must
- *   confirm that the local chat runs this exact provider session. Notes are staged
- *   and the chat gets a content-free Notifai wake as Orca mail: an idle chat
- *   starts a turn, a busy one gets it after its current turn. A `/clear` or a
- *   deleted chat is a definite answer that ends this conversation's presence.
- * - The interactive terminal (`agy`). One conversation is in front at a time;
- *   the latest conversation whose hook ran in a process holds it
- *   (`recordAntigravityHostConversation`). Antigravity offers no supported way
- *   to start a turn in an idle conversation from outside, so notes are taken
- *   only while the conversation works; any model call of that turn hands them
- *   in.
- *
- * In both, the prompt hook hands staged input to the model before every model
- * call (`PreInvocation`), so a busy conversation reads a note at its next model
- * call. A scripted run (`agy -p`), the web UI (`--hub`), remote agents and ACP
- * hosts other than an Orca chat get no attendant: nothing proves which
- * conversation they show.
+ * Orca owns wake and restart for its ACP chats. A terminal holds one
+ * foreground conversation at a time. An app or IDE hub hosts many, so its
+ * conversations never replace one another. For both, a command run by the
+ * root can provide a verified Agent API self-message route. Until then,
+ * model calls take notes while working and Stop can wait for answers.
  */
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -35,12 +21,13 @@ import { attendantGates } from './commands-hook-attend.js'
 import { atomicWriteFileSync } from './atomic-file.js'
 import { stateDir } from './config.js'
 import { withFileLock } from './file-lock.js'
-import { acquireClaimFile, claimHolderMayRun, processCommandLine, readClaimFile, releaseClaimFile } from './hook-question-lock.js'
+import { acquireClaimFile, claimHolderMayRun, processCommandLine, readClaimFile, releaseClaimFile, requestClaimHandoff } from './hook-question-lock.js'
 import {
   beginSessionIncarnation, type LifecycleStamp, readSessionIncarnation, readSessionState, refreshSessionMarkers,
   rotateSessionIncarnation, sessionHasEnded, sessionNotified,
 } from './hook-session-state.js'
-import type { HookEnvelope } from './hook-types.js'
+import { handleSessionEnd } from './hook-lifecycle.js'
+import type { HookEnvelope, SessionState } from './hook-types.js'
 import { launchSelf } from './launch-self.js'
 import type { Logger } from './logging.js'
 import { processAncestry, type AncestorProcess } from './process-ancestry.js'
@@ -50,7 +37,10 @@ import { retainSessionRuntime } from './runtime-build-retention.js'
 import { runSessionAttendant, systemAttendantClock, type GateResult, type HarnessProbe, type SessionAttendantOptions, type StoppedHold } from './session-attendant.js'
 import { attendantClaimPath, attendantStatusPath, readAttendantLease, writeAttendantStatus } from './session-attendant-state.js'
 import { GrokHostRouteWatch, grokHostCandidate, sendGrokHostWake, systemGrokHostSystem, verifyGrokHostRoute, type GrokHostRoute, type GrokHostSystem } from './grok-host-route.js'
-import { hasSessionInputs, inputWakeDeferred, inputWakeOverdue, inputWakeRetryDeferred, stageSessionMessages, wakeSessionInputs } from './session-inputs.js'
+import { hasSessionInputs, inputWakeDeferred, inputWakeOverdue, inputWakeRetryDeferred, inputWakeStored, stageSessionMessages, wakeSessionInputs } from './session-inputs.js'
+import { spawnQuestionSettlement } from './question-settlement-process.js'
+import { AntigravityRouteWatch, rootCommandSession, selfMessageRoute } from './antigravity-agent-api.js'
+import { isAntigravityHost } from './antigravity-subagent.js'
 import { markAntigravityInputs } from './antigravity-model-call.js'
 import { readDeliveryJournal } from './session-delivery.js'
 import type { ApiClient } from './client.js'
@@ -58,18 +48,32 @@ import type { MachineCredential } from './credentials.js'
 
 export const ANTIGRAVITY_ATTEND_INPUT_ENV = 'NOTIFAI_INTERNAL_ANTIGRAVITY_ATTEND_INPUT'
 
+/** A held Stop resumes the same turn without a new User prompt. */
+export function antigravityWorking(state: SessionState): boolean {
+  return Math.max(state.last_prompt_at ?? 0, state.antigravity_continued_at ?? 0) > (state.last_stop_at ?? 0)
+}
+
+/**
+ * Esc and an interrupted model request can leave without a Stop callback.
+ * A working snapshot is a reason to give the next call first chance, never
+ * a reason to strand input indefinitely. Both hosts queue a busy wake.
+ */
+export function antigravityNeedsWake(state: SessionState, now: number): boolean {
+  return !antigravityWorking(state) || (state.input_waiting !== undefined && now - state.input_waiting.since >= 10_000)
+}
+
 /** Why a running terminal conversation takes no notes now. */
 export const ANTIGRAVITY_IDLE_NOTES_REASON = 'antigravity-notes-while-working'
 
 export type AntigravityHost = NonNullable<HookEnvelope['antigravity_host']>
 
 /** Command-line options that make `agy` something other than one conversation in front of the User. */
-const NOT_ATTENDED = new Set(['-p', '--print', '--prompt', '--hub', '--remote-agent'])
+const NOT_ATTENDED = new Set(['-p', '--print', '--prompt', '--remote-agent'])
 
 /**
  * The `agy` process that runs this hook: the nearest `agy` ancestor. `acp`
  * when it serves the Agent Client Protocol for an app, `terminal` for the
- * interactive CLI; null for a scripted run, the web UI, remote agents, or a
+ * interactive CLI, hub for the app or IDE. Exclude scripted and remote runs and a
  * process that cannot be identified.
  */
 export function antigravityHostOf(
@@ -77,13 +81,19 @@ export function antigravityHostOf(
   commandLine: (pid: number) => string | null,
   startOf: (pid: number) => string | null,
 ): AntigravityHost | null {
-  const host = chain?.slice(1).find(ancestor => /^agy(?:\.exe)?$/i.test(ancestor.name))
+  const host = chain?.slice(1).find(ancestor => isAntigravityHost(ancestor.name))
   if (host === undefined) return null
   const command = commandLine(host.pid)
   const start = startOf(host.pid)
   if (command === null || start === null) return null
   const args = command.trim().split(/\s+/)
   if (args.some(arg => NOT_ATTENDED.has(arg.split('=')[0]!))) return null
+  if (host.name.toLowerCase().startsWith('language_server')) {
+    if (!args.includes('--standalone') || !/--override_ide_name[= ]antigravity(?:\s|$)/.test(command) ||
+        !/--subclient_type[= ]hub(?:\s|$)/.test(command)) return null
+    return { pid: host.pid, start, kind: 'hub' }
+  }
+  if (args.includes('--hub')) return { pid: host.pid, start, kind: 'hub' }
   return { pid: host.pid, start, kind: args[1] === 'acp' ? 'acp' : 'terminal' }
 }
 
@@ -117,13 +127,30 @@ function orcaChatCandidate(env: NodeJS.ProcessEnv) {
   return candidate?.kind === 'orca-chat' ? candidate : null
 }
 
-/**
- * Whether this hook's conversation has an idle wake route: an `agy acp` process
- * in an Orca chat, whose attendant mails the chat to start a turn. There a
- * waiting question never holds the turn; the attendant hands its answer in
- * like a note. A terminal conversation has no such route and keeps the held Stop.
- */
+function selfMessageOwner(sessionId: string, env: NodeJS.ProcessEnv): boolean {
+  const record = readSessionIncarnation(sessionId, env)
+  const holder = readClaimFile(attendantClaimPath(sessionId, env))
+  return record?.harness_process !== undefined && holder?.['incarnation'] === record.incarnation &&
+    holder['self_message'] === true && holder['handoff'] !== true && claimHolderMayRun(holder) &&
+    processIdentityLiveness(record.harness_process) === 'alive' && !sessionHasEnded(sessionId, env)
+}
+
+/** A root command can upgrade its session's existing hook-only observer. */
+export function offerAntigravityWake(cwd: string, env: NodeJS.ProcessEnv): void {
+  const sessionId = rootCommandSession(env)
+  if (sessionId === null || selfMessageOwner(sessionId, env)) return
+  const record = readSessionIncarnation(sessionId, env)
+  if (!record?.harness_process || sessionHasEnded(sessionId, env)) return
+  const host = antigravityHostOf(processAncestry(), processCommandLine, processStartTime)
+  if (host === null || host.kind === 'acp' || host.pid !== record.harness_process.pid ||
+      host.start !== record.harness_process.start || readSessionState(sessionId, env).harness !== 'antigravity' ||
+      (host.kind === 'terminal' && antigravityHostConversation(host, env) !== sessionId)) return
+  launchObserver(sessionId, cwd, env, record.key, host)
+}
+
+/** Only an attendant that can start a turn may replace a waiting Stop. */
 export function antigravityAnswersWake(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform, sessionId?: string): boolean {
+  if (sessionId !== undefined && selfMessageOwner(sessionId, env)) return true
   if (platform !== 'darwin' || orcaChatCandidate(env) === null) return false
   const host = antigravityHostOf(processAncestry(), processCommandLine, processStartTime)
   if (host !== null) return host.kind === 'acp'
@@ -141,17 +168,28 @@ export function antigravityAnswersWake(env: NodeJS.ProcessEnv, platform: NodeJS.
  * incarnation. A new `agy` process for the same conversation (a resume) starts
  * a new incarnation.
  */
-export function startAntigravityAttendant(envelope: HookEnvelope, cwd: string, env: NodeJS.ProcessEnv, invokedAt: LifecycleStamp): void {
+export function startAntigravityAttendant(envelope: HookEnvelope, cwd: string, env: NodeJS.ProcessEnv, invokedAt: LifecycleStamp, event: 'session-start' | 'user-prompt-submit' | 'stop'): void {
   const sessionId = envelope.session_id
-  if (!sessionId || sessionHasEnded(sessionId, env)) return
+  if (!sessionId || envelope.agent_id !== undefined) return
   const host = antigravityHostOf(processAncestry(), processCommandLine, processStartTime)
   if (host === null || (host.kind === 'acp' && orcaChatCandidate(env) === null)) return
+  // agy --conversation can resume without SessionStart. Its first root
+  // invocation is a new start. A Stop is never evidence of a resume.
+  if (event === 'stop') {
+    const owner = readSessionIncarnation(sessionId, env)?.harness_process
+    if (sessionHasEnded(sessionId, env) || (owner && (owner.pid !== host.pid || owner.start !== host.start))) return
+  }
   const record = beginSessionIncarnation(sessionId, env, {
-    stamp: invokedAt, harnessProcess: { pid: host.pid, start: host.start }, clearEarlierEnd: false,
+    stamp: invokedAt, harnessProcess: { pid: host.pid, start: host.start }, clearEarlierEnd: event === 'user-prompt-submit',
   })
+  if (sessionHasEnded(sessionId, env)) return
   if (host.kind === 'terminal') recordAntigravityHostConversation(host, env, sessionId)
   const holder = readClaimFile(attendantClaimPath(sessionId, env))
   if (holder?.['incarnation'] === record.incarnation && claimHolderMayRun(holder)) return
+  launchObserver(sessionId, cwd, env, record.key, host)
+}
+
+function launchObserver(sessionId: string, cwd: string, env: NodeJS.ProcessEnv, key: string, host: AntigravityHost): void {
   // Orca kills every process that carries its chat's provider-tree marker the
   // moment the chat stops, with no chance to report. Without the marker the
   // attendant sees its host go and reports the session out of reach itself.
@@ -160,7 +198,7 @@ export function startAntigravityAttendant(envelope: HookEnvelope, cwd: string, e
   launchSelf(['hook', 'attend', '--owner', 'notifai', '--harness', 'antigravity'], {
     cwd,
     env: { ...attendEnv, [ANTIGRAVITY_ATTEND_INPUT_ENV]: JSON.stringify({
-      session_id: sessionId, cwd, antigravity_incarnation_key: record.key, antigravity_host: host,
+      session_id: sessionId, cwd, antigravity_incarnation_key: key, antigravity_host: host,
     }) },
     retain: reference => retainSessionRuntime(sessionId, env, reference),
   })
@@ -207,31 +245,50 @@ export async function antigravityAttendHook(deps: CommandDeps, envelope: HookEnv
   // Claim first: verifying a starting chat can take a while, and a later
   // prompt must not start a second attendant meanwhile.
   const claimFile = attendantClaimPath(sessionId, deps.env)
-  let token = acquireClaimFile(claimFile, { incarnation: record.incarnation }, Date.now())
+  const api = host.kind === 'acp' ? null : selfMessageRoute(sessionId, deps.env)
+  if (api !== null) {
+    // Don't disturb a working fallback until this shell proves its route.
+    if (!await api.verify() || readSessionIncarnation(sessionId, deps.env)?.key !== record.key ||
+        sessionHasEnded(sessionId, deps.env) || processIdentityLiveness(host) !== 'alive' ||
+        (host.kind === 'terminal' && antigravityHostConversation(host, deps.env) !== sessionId)) return skipped('self-message-unverified')
+    const holder = readClaimFile(claimFile)
+    if (holder?.['incarnation'] === record.incarnation && holder['self_message'] !== true &&
+        typeof holder['token'] === 'string' && !holder['handoff']) requestClaimHandoff(claimFile, holder['token'], record.incarnation)
+  }
+  const claim = (incarnation: string) => acquireClaimFile(claimFile, { incarnation, self_message: api !== null })
+  let token = claim(record.incarnation)
   // The conversation's previous process may still hold its stopped chat; it
   // steps aside within a moment of seeing this newer incarnation.
   for (let waited = 0; token === null && waited < CLAIM_HANDOVER_WAIT_MS; waited += CLAIM_HANDOVER_POLL_MS) {
-    if (readClaimFile(claimFile)?.['incarnation'] === record.incarnation) break
+    const holder = readClaimFile(claimFile)
+    if (holder?.['incarnation'] === record.incarnation && !holder['handoff']) break
     await new Promise(resolve => setTimeout(resolve, CLAIM_HANDOVER_POLL_MS))
     if (readSessionIncarnation(sessionId, deps.env)?.key !== record.key) return skipped('incarnation-replaced')
-    token = acquireClaimFile(claimFile, { incarnation: record.incarnation }, Date.now())
+    token = claim(record.incarnation)
   }
   if (token === null) return skipped('claim-held')
   try {
+    // The first ask can finish submission before the shell's observer
+    // acquires this claim. Cover that race even when Esc skips Stop entirely.
+    if (api !== null && readSessionState(sessionId, deps.env).pending?.length) {
+      try { (deps.spawnQuestionSettlement ?? spawnQuestionSettlement)({ envelope: { session_id: sessionId, cwd }, harness: 'antigravity' }) }
+      catch { logger.info('attendant.state', { reason: 'settlement-launch-failed' }) }
+    }
     const verifyNow = () => verifyGrokHostRoute(candidate!, sessionId, host.pid, deps.env, hostSystem, 'antigravity')
     const started = candidate === null ? null : await GrokHostRouteWatch.start(verifyNow, () => systemAttendantClock.monotonic(),
       ms => systemAttendantClock.sleep(ms, new AbortController().signal).catch(() => undefined), startupMs, 'retry-orca')
     // Orca already says this chat runs another conversation (a `/clear`).
     if (started !== null && !(started instanceof GrokHostRouteWatch) && started.definite) return skipped('session-replaced')
     const watch = started instanceof GrokHostRouteWatch ? started : null
-    const ready = (): boolean => watch?.route != null
-    const unavailable = host.kind === 'terminal' ? ANTIGRAVITY_IDLE_NOTES_REASON : 'orca-chat-binding-unverified'
-    logger.info('attendant.state', ready() ? { messages: 'host-wake', route: 'orca-chat' }
-      : host.kind === 'terminal' ? { messages: 'while-working' } : { messages: 'unavailable', reason: unavailable })
-    const working = (): boolean => {
-      const state = readSessionState(sessionId, deps.env)
-      return (state.last_prompt_at ?? 0) > (state.last_stop_at ?? 0)
-    }
+    let signal!: () => void
+    const signalled = new Promise<void>(resolve => { signal = resolve })
+    const apiWatch = api && new AntigravityRouteWatch(() => systemAttendantClock.monotonic(), host.kind === 'hub', signal)
+    const ready = (): boolean => apiWatch?.ready() === true || watch?.route != null
+    const unavailable = host.kind !== 'acp' ? ANTIGRAVITY_IDLE_NOTES_REASON : 'orca-chat-binding-unverified'
+    logger.info('attendant.state', ready() ? { messages: 'host-wake', route: api ? 'agentapi' : 'orca-chat' }
+      : host.kind !== 'acp' ? { messages: 'while-working' } : { messages: 'unavailable', reason: unavailable })
+    const working = (): boolean => antigravityWorking(readSessionState(sessionId, deps.env))
+    const needsWake = () => antigravityNeedsWake(readSessionState(sessionId, deps.env), systemAttendantClock.wall())
     const ownProbe = (): HarnessProbe => {
       const liveness = processIdentityLiveness(host)
       if (liveness === 'gone') return { state: 'ended', reason: 'harness-gone' }
@@ -241,6 +298,8 @@ export async function antigravityAttendHook(deps: CommandDeps, envelope: HookEnv
         if (current === null) return { state: 'uncertain', reason: 'antigravity-terminal-unverified' }
         if (current !== sessionId) return { state: 'ended', reason: 'session-replaced' }
       }
+      // A shared server can outlive every conversation it used to host.
+      if (host.kind === 'hub' && !ready() && !working()) return { state: 'uncertain', reason: 'antigravity-conversation-unverified' }
       // The chat moved on to another conversation while `agy` runs on.
       if (watch?.lost() != null) return { state: 'ended', reason: 'session-replaced' }
       return { state: 'running', activity: working() ? 'working' : 'idle' }
@@ -257,8 +316,6 @@ export async function antigravityAttendHook(deps: CommandDeps, envelope: HookEnv
     let idleSince: number | null = null
     let lostLogged = false
     const settledIdle = (): boolean => idleSince !== null && systemAttendantClock.monotonic() - idleSince >= IDLE_BEFORE_WAKE_REPLACEMENT_MS
-    let signal!: () => void
-    const signalled = new Promise<void>(resolve => { signal = resolve })
     const onSignal = (): void => signal()
     for (const name of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.once(name, onSignal)
     try {
@@ -271,7 +328,7 @@ export async function antigravityAttendHook(deps: CommandDeps, envelope: HookEnv
           const next = rotateSessionIncarnation(sessionId, deps.env, expected)
           if (next === null) return null
           releaseClaimFile(claimFile, token!)
-          token = acquireClaimFile(claimFile, { incarnation: next.incarnation }, Date.now())
+          token = claim(next.incarnation)
           return token === null ? null : next.incarnation
         },
         probe: () => sessionHasEnded(sessionId, deps.env) ? { state: 'ended', reason: 'session-end-hook' } : ownProbe(),
@@ -280,10 +337,10 @@ export async function antigravityAttendHook(deps: CommandDeps, envelope: HookEnv
         gates: gate,
         client: connect,
         serverSupportsAttendance: async api => (await api.compatibility()).server_capabilities.includes('session_attendance'),
-        // A terminal conversation is handed notes only by its own model calls.
-        acceptsMessages: host.kind === 'terminal' ? working : ready,
+        acceptsMessages: () => ready() || (host.kind !== 'acp' && working()),
         messagesUnavailableReason: unavailable,
         onProbe: observed => {
+          if (observed.state !== 'ended' && api) void apiWatch?.poll(api.verify)
           if (observed.state === 'running' && observed.activity === 'idle') idleSince ??= systemAttendantClock.monotonic()
           else idleSince = null
           if (observed.state === 'running') void watch?.poll().then(() => {
@@ -294,13 +351,15 @@ export async function antigravityAttendHook(deps: CommandDeps, envelope: HookEnv
         overdue: { env: deps.env, harness: 'antigravity', cwd, heldAnswers: true },
         // An answer staged while the chat sits idle gets a fresh exchange,
         // whose hand-off wakes the chat, unless a wake is already on its way.
-        ...(watch === null ? {} : {
+        ...(watch === null && api === null ? {} : {
           localInputPending: () => {
-            if (!ready() || working()) return false
+            if (!ready()) return false
             const state = readSessionState(sessionId, deps.env)
             const now = systemAttendantClock.wall()
-            return (!state.input_wake?.queued || (settledIdle() && inputWakeOverdue(state, now))) && !inputWakeDeferred(state, now) && !inputWakeRetryDeferred(state, now) &&
-              hasSessionInputs(sessionId, deps.env, readAttendantLease(sessionId, deps.env))
+            if (!antigravityNeedsWake(state, now) || inputWakeDeferred(state, now) || inputWakeRetryDeferred(state, now)) return false
+            const lease = readAttendantLease(sessionId, deps.env)
+            if (!lease || (inputWakeStored(state, lease.incarnation) && !(settledIdle() && inputWakeOverdue(state, now)))) return false
+            return hasSessionInputs(sessionId, deps.env, lease)
           },
         }),
         onMessages: async (messages, attendant) => {
@@ -312,14 +371,22 @@ export async function antigravityAttendHook(deps: CommandDeps, envelope: HookEnv
           if (hasSessionInputs(sessionId, deps.env, lease)) markAntigravityInputs(sessionId, deps.env)
           // A working conversation takes them at its next model call; if the
           // turn ends first, going idle cuts the exchange and this runs again.
-          if (watch === null || !ready() || working() || !hasSessionInputs(sessionId, deps.env, lease)) return 'done'
+          if (!ready() || !needsWake() || !hasSessionInputs(sessionId, deps.env, lease)) return 'done'
           await wakeSessionInputs(sessionId, deps.env, async (text, abort) => {
-            // Recheck just before Orca accepts anything: the input may have
+            // Recheck just before the host accepts anything: the input may have
             // been read since, and the chat may have moved on.
             if (!attendant.mayWrite() || !hasSessionInputs(sessionId, deps.env, lease)) return 'not-attempted'
             // A live `notifai receive` holding a claim is presenting it now.
             if (readDeliveryJournal(sessionId, deps.env).some(entry => entry.stage === 'claimed' && entry.reported === undefined &&
               processIdentityLiveness(entry.writer) === 'alive')) return 'not-attempted'
+            if (api !== null) {
+              const verified = await api.verify(abort)
+              if (!abort.aborted) apiWatch?.observe(verified)
+              if (!verified) return 'failed'
+              if (abort.aborted || !attendant.mayWrite() || !needsWake() || !hasSessionInputs(sessionId, deps.env, lease)) return 'not-attempted'
+              return api.send(text, abort)
+            }
+            if (watch === null) return 'not-attempted'
             const checked = await verifyNow()
             const current = watch.observe(checked)
             if (current === null) {
@@ -327,7 +394,7 @@ export async function antigravityAttendHook(deps: CommandDeps, envelope: HookEnv
                 reason: 'unavailable' in checked ? checked.unavailable : 'host-route-lost', definite: watch.lost() !== null })
               return 'not-attempted'
             }
-            if (abort.aborted || !attendant.mayWrite() || working() || !hasSessionInputs(sessionId, deps.env, lease)) return 'not-attempted'
+            if (abort.aborted || !attendant.mayWrite() || !needsWake() || !hasSessionInputs(sessionId, deps.env, lease)) return 'not-attempted'
             return sendGrokHostWake(current, text, deps.env, hostSystem, abort, logger)
           }, logger, { unique: true, replaceLost: settledIdle, now: () => systemAttendantClock.wall() })
           return 'done'
@@ -339,8 +406,19 @@ export async function antigravityAttendHook(deps: CommandDeps, envelope: HookEnv
         // Orca stops an idle chat's `agy` and starts it again for the chat's
         // next message, mail included. While Orca still names this
         // conversation's chat, the session is stopped, not ended.
-        finalState: async reason => reason === 'harness-gone' && watch !== null && watch.lost() === null &&
-          watch.observe(await verifyNow()) !== null ? 'stopped' : undefined,
+        finalState: async reason => {
+          if (reason !== 'harness-gone' && reason !== 'session-replaced') return undefined
+          if (reason === 'harness-gone' && watch !== null && watch.lost() === null) {
+            if (watch.observe(await verifyNow()) !== null) return 'stopped'
+            if (watch.lost() === null) return 'withdrawn'
+          }
+          // Allow a reload to bind its successor before expiring questions.
+          await new Promise(resolve => setTimeout(resolve, 1_500))
+          if (readSessionIncarnation(sessionId, deps.env)?.key !== record.key ||
+              readClaimFile(claimFile)?.['token'] !== token) return 'withdrawn'
+          handleSessionEnd(deps.env, { session_id: sessionId, cwd }, Date.now(), undefined, record.key)
+          return sessionHasEnded(sessionId, deps.env) ? 'ended' : 'withdrawn'
+        },
       } satisfies SessionAttendantOptions)
       if (result.held !== undefined && watch !== null) {
         await holdStoppedChat(result.held, { sessionId, env: deps.env, key: record.key, gate, logger, signalled,
@@ -445,7 +523,8 @@ export async function holdStoppedChat(held: StoppedHold, ctx: StoppedChatContext
       clearInterval(watcher)
     }
   }
-  if (gone) {
+  if (gone && !succeeded()) {
+    handleSessionEnd(env, { session_id: sessionId }, Date.now(), undefined, ctx.key)
     // Orca no longer runs this conversation in that chat: it was deleted or
     // cleared, so nothing can reach this session again.
     try {

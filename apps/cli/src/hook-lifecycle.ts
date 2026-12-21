@@ -19,7 +19,7 @@ import {
 } from './native-answer-operation.js'
 import { markCodexOrdinaryPresentation, markNativeQuestionsDismissed, mayRetireFromPrompt, nativeFormMayAnswer, reserveCurrentCodexQuestion, type NativeQuestionAdmission } from './codex-question-bindings.js'
 import { isDeepStrictEqual } from 'node:util'
-import { currentCodexTurn } from './session-attendant-state.js'
+import { attendantClaimPath, currentCodexTurn } from './session-attendant-state.js'
 import { reserveClaudeQuestion } from './claude-question-bindings.js'
 import { findOpenEqualQuestion } from './question-guard.js'
 import { ApiCallError, isRetryableReplyPollError, RequestCancelledError } from './client.js'
@@ -46,6 +46,8 @@ import {
 import { clearMatchingProjectSession, writeProjectSession } from './hook-project-sessions.js'
 import {
   acquireClaimFile,
+  claimHolderMayRun,
+  readClaimFile,
   CLAIM_GUARD_TTL_MS,
   releaseClaimFile,
   claimHandoffState,
@@ -85,6 +87,7 @@ import {
   clearSessionStateUnlocked,
   endsIncarnation,
   markSessionEnded,
+  markCurrentSessionEnded,
   concludeEndCandidate,
   type LifecycleStamp,
   pendingList,
@@ -99,7 +102,7 @@ import {
   logQuestionEnds,
   recordSessionNotified,
 } from './hook-session-state.js'
-import { currentProcessIdentity, pidExists, processIdentityLiveness } from './process-identity.js'
+import { currentProcessIdentity, pidExists, processIdentityLiveness, type ProcessIdentity } from './process-identity.js'
 import { userPromptContextOutput } from './session-activation.js'
 import {
   answersAlreadyWritten,
@@ -473,8 +476,7 @@ const sessionHostCheckedAt = new Map<string, number>()
  * minute) a different process now has it. A session whose host is gone is
  * closed, whether or not a SessionEnd hook or the hub recorded it.
  */
-function sessionHostGone(sessionId: string, env: NodeJS.ProcessEnv, now: number): boolean {
-  const host = readSessionIncarnation(sessionId, env)?.harness_process
+function sessionHostGone(sessionId: string, host: ProcessIdentity | undefined, now: number): boolean {
   if (host === undefined) return false
   if (!pidExists(host.pid)) return true
   const checkedAt = sessionHostCheckedAt.get(sessionId)
@@ -499,12 +501,18 @@ function waiterInterruption(
   env: NodeJS.ProcessEnv,
   requestIds: readonly string[],
   attemptedLocal: ReadonlySet<string>,
-  watchHost: { now: () => number } | null = null,
+  watchHost: { now: () => number; antigravity: boolean } | null = null,
 ): WaiterInterruption | null {
-  if (watchHost !== null && !sessionHasEnded(sessionId, env) && sessionHostGone(sessionId, env, watchHost.now())) {
+  if (watchHost !== null && !sessionHasEnded(sessionId, env)) {
     const incarnation = readSessionIncarnation(sessionId, env)
-    if (incarnation !== null && !endsIncarnation(readSessionEndMarker(sessionId, env), incarnation)) {
-      handleSessionEnd(env, { session_id: sessionId }, Date.now())
+    if (incarnation !== null && sessionHostGone(sessionId, incarnation.harness_process, watchHost.now()) &&
+        !endsIncarnation(readSessionEndMarker(sessionId, env), incarnation)) {
+      // A stopped Orca chat can still be woken, and a terminal can be
+      // moving to another process. Its live observer decides which happened.
+      const holder = watchHost.antigravity ? readClaimFile(attendantClaimPath(sessionId, env)) : null
+      if (holder?.['incarnation'] !== incarnation.incarnation || !claimHolderMayRun(holder)) {
+        handleSessionEnd(env, { session_id: sessionId }, Date.now(), undefined, incarnation.key)
+      }
     }
   }
   if (sessionHasEnded(sessionId, env)) return 'ownership-ended'
@@ -1391,7 +1399,7 @@ export async function runEscalationWaiter(
       hardDeadlineAt,
       options.route,
       // After admission the Stop hook hands the answer window to a successor:
-      // Codex's (or an Orca chat's Antigravity) detached owner, or for Claude Code the hub, whose session
+      // Codex's or Antigravity's detached owner, or for Claude Code the hub, whose session
       // child writes the inbox as the harness's own child.
       options.recordStop !== false && (((ctx.harness === 'codex' || ctx.harness === 'antigravity') && options.route.kind === 'session-queue') ||
         (ctx.harness === 'claude-code' && options.hubHandoff === true)),
@@ -2499,7 +2507,7 @@ async function escalate(
           attemptedLocal,
           // The hub learns of a closed session from its child; any other
           // long-lived owner reads the process table itself.
-          owner === 'hub' ? null : { now: () => ctx.now() },
+          owner === 'hub' ? null : { now: () => ctx.now(), antigravity: ctx.harness === 'antigravity' },
         ),
       () => settledNativeRequestIds(readSessionState(sessionId, ctx.env)),
       () => new Set(pendingList(readSessionState(sessionId, ctx.env)).flatMap((entry) => {
@@ -2690,13 +2698,15 @@ export function handleSessionEnd(
   now: number = Date.now(),
   /** The waiting end this concludes after its end confirmation, if any. */
   candidate?: LifecycleStamp,
+  expectedKey?: string,
 ): HookOutcome {
   const notes: string[] = []
   const sessionId = envelope.session_id
   if (!sessionId) return { notes, log: { outcome: 'ignored', reason: 'missing-session-id' } }
   // Publish cancellation before reading or clearing anything. In-flight Stop
   // writers use the same session lock, so none can recreate state after this.
-  const ending = candidate === undefined ? markSessionEnded(sessionId, env, now) : concludeEndCandidate(sessionId, env, candidate, now)
+  const ending = expectedKey !== undefined ? markCurrentSessionEnded(sessionId, env, now, expectedKey)
+    : candidate === undefined ? markSessionEnded(sessionId, env, now) : concludeEndCandidate(sessionId, env, candidate, now)
   if (ending === null) return { notes, log: { outcome: 'preserved', reason: 'end-superseded' } }
   if (envelope.cwd !== undefined) clearMatchingProjectSession(envelope.cwd, env, sessionId)
   forgetOpencodeSession(env, sessionId)
@@ -2874,6 +2884,13 @@ export class QuestionRegistrationChanged extends Error {
 interface QuestionRegistrationGuard {
   /** Captured before optional asynchronous discovery; a new turn is allowed. */
   owner_key?: string
+  /**
+   * The process found hosting the owner when the owner's record names none:
+   * an Antigravity subagent placed under the app's `language_server` or the
+   * IDE's `agy`, where no attendant recorded the root's process. It must
+   * still run.
+   */
+  owner_host?: ProcessIdentity
   machineStillMatches: () => boolean
 }
 
@@ -2918,8 +2935,9 @@ export function registerQuestion(
       if (!guard.machineStillMatches()) throw new QuestionRegistrationChanged('credential')
       if (guard.owner_key !== undefined) {
         const owner = readSessionIncarnation(sessionId, env)
+        const host = owner?.harness_process ?? guard.owner_host
         if (owner?.key !== guard.owner_key || sessionHasEnded(sessionId, env) ||
-            owner.harness_process === undefined || processIdentityLiveness(owner.harness_process) !== 'alive') {
+            host === undefined || processIdentityLiveness(host) !== 'alive') {
           throw new QuestionRegistrationChanged('owner')
         }
       }

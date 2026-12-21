@@ -3,9 +3,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AttendanceRequestT, AttendanceResponse } from '@raidiant/notifai-protocol'
-import { antigravityHostConversation, antigravityHostOf, holdStoppedChat, recordAntigravityHostConversation, type StoppedChatContext } from './antigravity-attendant.js'
+import { antigravityNeedsWake, antigravityHostConversation, antigravityHostOf, holdStoppedChat, recordAntigravityHostConversation, type StoppedChatContext } from './antigravity-attendant.js'
 import type { ApiClient } from './client.js'
-import { beginSessionIncarnation, lifecycleStamp, updateSessionState } from './hook-session-state.js'
+import { beginSessionIncarnation, lifecycleStamp, markCurrentSessionEnded, sessionHasEnded, updateSessionState } from './hook-session-state.js'
 import { nullLogger } from './logging.js'
 
 const chain = (...names: string[]) => names.map((name, index) => ({ pid: 100 + index, name }))
@@ -25,6 +25,23 @@ describe('Antigravity host process', () => {
     expect(host('agy --remote-agent x')).toBeNull()
   })
 
+  it('keeps independent conversations in a shared app or IDE host', () => {
+    expect(host('agy --hub --hub-port=4400')).toEqual({ pid: 101, start: 'start-1', kind: 'hub' })
+    const app = (cmd: string) => antigravityHostOf(chain('node', 'language_server'), () => cmd, () => 's')
+    expect(app('language_server --standalone --override_ide_name antigravity --subclient_type hub'))
+      .toEqual({ pid: 101, start: 's', kind: 'hub' })
+    expect(app('language_server --standalone --subclient_type hub')).toBeNull()
+    expect(app('language_server --standalone --override_ide_name=antigravity --subclient_type=hub --remote-agent')).toBeNull()
+  })
+
+  it('gives a busy turn a chance to take input but recovers from Escape without Stop', () => {
+    const busy = { last_prompt_at: 20, last_stop_at: 10 }
+    expect(antigravityNeedsWake(busy, 20_000)).toBe(false)
+    expect(antigravityNeedsWake({ ...busy, input_waiting: { since: 500 } }, 1_000)).toBe(false)
+    expect(antigravityNeedsWake({ ...busy, input_waiting: { since: 500 } }, 20_000)).toBe(true)
+    expect(antigravityNeedsWake({ ...busy, last_stop_at: 30 }, 31)).toBe(true)
+  })
+
   it('needs an agy ancestor whose identity it can read', () => {
     expect(antigravityHostOf(chain('node', 'zsh', 'Terminal'), () => 'zsh', () => 's')).toBeNull()
     expect(antigravityHostOf(null, () => 'agy', () => 's')).toBeNull()
@@ -35,6 +52,22 @@ describe('Antigravity host process', () => {
 describe('Antigravity terminal conversation marker', () => {
   let root: string | null = null
   afterEach(() => { if (root !== null) rmSync(root, { recursive: true, force: true }) })
+
+  it('guards a resumed conversation against a delayed exit of the previous host', () => {
+    root = mkdtempSync(path.join(os.tmpdir(), 'notifai-agy-host-'))
+    const env = { HOME: path.join(root, 'home'), XDG_STATE_HOME: path.join(root, 'state') }
+    const start = (pid: number) => beginSessionIncarnation('conv', env, {
+      stamp: lifecycleStamp(pid), harnessProcess: { pid, start: String(pid) }, clearEarlierEnd: true,
+    })
+    const original = start(10)
+    const resumed = start(20)
+    expect(markCurrentSessionEnded('conv', env, 25, original.key)).toBeNull()
+    expect(sessionHasEnded('conv', env)).toBe(false)
+    expect(markCurrentSessionEnded('conv', env, 30, resumed.key)?.ends).toBe(resumed.key)
+    expect(sessionHasEnded('conv', env)).toBe(true)
+    start(40)
+    expect(sessionHasEnded('conv', env)).toBe(false)
+  })
 
   it('names the conversation a terminal process last ran, per process identity', () => {
     root = mkdtempSync(path.join(os.tmpdir(), 'notifai-agy-host-'))

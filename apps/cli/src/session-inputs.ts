@@ -284,7 +284,7 @@ export function claimQueuedInputWake(sessionId: string, env: NodeJS.ProcessEnv, 
   return claimed
 }
 
-/** The queued wake is gone from Codex's queue: forget it, so new input gets a wake of its own. */
+/** This wake is spent. Leave any later wake intact. */
 export function forgetRemovedInputWake(sessionId: string, env: NodeJS.ProcessEnv, token: string): void {
   updateSessionState(sessionId, env, (state) => {
     if (state.input_wake?.token !== token) return state

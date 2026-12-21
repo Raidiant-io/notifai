@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "behavior_digest": "sha256:8b04611d43441949582d5627f093d620d39a03e0d94415d5e47b5fc6a4e022b7",
-  "outcome": "reviewed-no-impact",
+  "behavior_digest": "sha256:a9f1a083bcfdee27ac239285afac9dc158e62402c1c86eb8345bdb934032820e",
+  "outcome": "guidance-updated",
   "surfaces_reviewed": [
     "lifecycle-hooks",
     "notifai-skill",
@@ -9,5 +9,5 @@
     "cli-readiness",
     "domain-terms"
   ],
-  "reason": "The Antigravity and Grok hooks now verify Orca chats through the local runtime before waking them. Antigravity repeats inconclusive checks and retries pending answers in stopped chats. These changes restore the documented delivery behavior. The wake contains no user input, and the same foreground hooks and receive command still claim it. The skill, harness setup, doctor readiness reasons and domain terms remain accurate."
+  "reason": "Antigravity can wake a verified root conversation between turns through its own CLI. Updated the harness reference, setup guide and doctor to distinguish self-messages, Orca mail and the held Stop fallback. Only a wake travels through the host. The same foreground claims, acknowledgement commands and domain terms apply."
 }

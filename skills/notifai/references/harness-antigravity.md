@@ -44,17 +44,18 @@ The answer reaches this conversation at its next model call: in the turn the
 User's next message starts, in your current turn if you are working, or in a
 turn started by mail from your own chat headed `Notifai wake`.
 
-In a terminal, the Antigravity app or the IDE, Antigravity's Stop hook holds
-the conversation at the end of the turn, through the whole answer window, and
-continues this same conversation with the answer. Antigravity shows the
-conversation as working meanwhile, and a message the User types queues until
-the wait ends. Esc, or stopping the turn, ends the wait; the answer then
-arrives with the User's next prompt in this conversation.
+In a terminal, the Antigravity app or the IDE on macOS, run Notifai
+commands outside the sandbox. During normal commands such as `notifai guidance`
+and `notifai ask`, Notifai checks whether the installed Antigravity CLI can
+reach your own root conversation. When it can, answers can start a turn with
+a short self-message. Treat the wake like Orca mail. Only the input supplied
+with it or retrieved by `notifai receive` carries the User's words.
 
-Keep Antigravity running while a question is pending. If it closes first,
-the answer arrives with the conversation's next turn; the IDE resumes an
-interrupted turn when it reopens. Harness permission prompts stay in
-Antigravity.
+Without that route the Stop hook waits for the answer and continues this
+conversation with it. The User can release the wait with Esc. The answer can
+then arrive with the next prompt. Keep the conversation open while a question
+is pending. Closing it expires the question. Harness permission prompts stay
+in Antigravity.
 
 ## Question forms
 
@@ -69,8 +70,9 @@ a client's instructions say to use `ask_question`.
 A Session Note or post-delivery Answer Edit reaches the conversation at its
 next model call; acknowledge it as the Notifai guidance says. In an Orca chat,
 an idle conversation first gets mail from its own chat headed `Notifai wake`:
-the input arrives with the turn that wake starts. In a terminal, the User can
-send them only while the conversation is working.
+the input arrives with the turn that wake starts. A verified self-message
+route works between turns too. Otherwise the User can send notes and edits
+only while the conversation is working.
 
 ## Command approval
 

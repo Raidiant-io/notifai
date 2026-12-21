@@ -130,7 +130,7 @@ import { inferredProjectName, projectBinding, projectEnablementState } from './p
 import { attendantSupport } from './session-attendant-probe.js'
 import { GROK_NO_LEADER_REASON } from './grok-leader.js'
 import { GROK_ORCA_BOT_REASON } from './grok-host-route.js'
-import { ANTIGRAVITY_IDLE_NOTES_REASON } from './antigravity-attendant.js'
+import { ANTIGRAVITY_IDLE_NOTES_REASON, antigravityAnswersWake } from './antigravity-attendant.js'
 import { GROK_MONITOR_UNAVAILABLE } from './grok-monitor.js'
 import { readHubReport } from './hub-client.js'
 import { describeHubHandover, hubHandoverReport } from './hub-handover.js'
@@ -2223,12 +2223,15 @@ function wakeRouteCheck(
     }
   }
   if (active.harness === 'antigravity') {
+    const wakes = antigravityAnswersWake(deps.env, deps.hookPlatform ?? process.platform, active.sessionId)
     return {
       name: 'hooks (wake route)',
-      ok: false,
+      ok: wakes,
       reportOnly: true,
       technical: { direct_wake_optional: true },
-      detail: 'Antigravity waits for answers at Stop and continues this same conversation with the answer. Messages typed meanwhile queue behind the wait; Esc ends it, and the answer then arrives with the next prompt. Session Notes and Answer Edits are unavailable.',
+      detail: wakes
+        ? 'Answers can arrive after the turn ends. Notifai checks the conversation before each wake. See session attendance for current note availability.'
+        : 'Without a wake route, Antigravity waits at the end of the turn. Esc releases the wait. The next prompt can carry the answer. See session attendance for current note availability.',
     }
   }
   return null
@@ -2341,7 +2344,7 @@ const GROK_HOST_UNVERIFIED: Record<string, string> = {
 
 /** Why an Antigravity conversation takes no notes right now, in the User's words. */
 const ANTIGRAVITY_NOTES_UNAVAILABLE: Record<string, string> = {
-  [ANTIGRAVITY_IDLE_NOTES_REASON]: 'In a terminal, Antigravity takes Notes and Answer Edits while it is working. Between turns they are unavailable',
+  [ANTIGRAVITY_IDLE_NOTES_REASON]: 'This conversation takes Notes and Answer Edits while working. To enable them between turns, run notifai guidance from the agent outside its sandbox with the Antigravity CLI installed',
   'orca-chat-binding-unverified': 'Orca did not confirm that this conversation is the chat it runs in, so Notifai sends no notes there',
 }
 

@@ -23,7 +23,7 @@
  */
 import { readSessionIncarnation, sessionHasEnded } from './hook-session-state.js'
 import type { AncestorProcess } from './process-ancestry.js'
-import { processIdentityLiveness } from './process-identity.js'
+import { processIdentityLiveness, processStartTime, type ProcessIdentity } from './process-identity.js'
 
 const set = (env: NodeJS.ProcessEnv, key: string): string | undefined => {
   const value = env[key]?.trim()
@@ -42,12 +42,13 @@ export function antigravitySubagentConversation(env: NodeJS.ProcessEnv): string 
   return antigravitySubagentShell(env) ? set(env, 'ANTIGRAVITY_CONVERSATION_ID') : undefined
 }
 
-const isAgy = (name: string): boolean => /^agy(?:\.exe)?$/i.test(name)
+/** The executables that host Antigravity conversations: `agy`, and the app's `language_server`. */
+export const isAntigravityHost = (name: string): boolean => /^(?:agy|language_server)(?:\.exe)?$/i.test(name)
 
 /**
  * The root this Antigravity subagent's shell asks for, with the root's
- * current incarnation, when the root conversation is live and an `agy`
- * process that hosts it is among this process's ancestors; otherwise null.
+ * current incarnation, when the root conversation is live and a process that
+ * hosts it is among this process's ancestors; otherwise null.
  * Registration rechecks that incarnation under the root's lock, so a root that
  * ends or restarts meanwhile takes nothing. Where the process tree cannot be
  * read, there is no evidence, so nothing is rerouted.
@@ -55,17 +56,23 @@ const isAgy = (name: string): boolean => /^agy(?:\.exe)?$/i.test(name)
 export function antigravitySubagentRoot(
   env: NodeJS.ProcessEnv,
   chain: readonly AncestorProcess[] | null,
-): { rootSessionId: string; rootKey: string } | null {
+  startOf: (pid: number) => string | null = processStartTime,
+): { rootSessionId: string; rootKey: string; rootHost?: ProcessIdentity } | null {
   if (chain === null || !antigravitySubagentShell(env)) return null
   const rootSessionId = set(env, 'ANTIGRAVITY_ROOT_CONVERSATION_ID')!
   const incarnation = readSessionIncarnation(rootSessionId, env)
   if (incarnation === null || sessionHasEnded(rootSessionId, env)) return null
   const host = incarnation.harness_process
-  // A recorded host must be this very process tree's; otherwise the nearest
-  // `agy` runs both the root and this subagent, since a child conversation
-  // never leaves its root's process.
-  const placed = host === undefined
-    ? chain.slice(1).some((ancestor) => isAgy(ancestor.name))
-    : processIdentityLiveness(host) === 'alive' && chain.some((ancestor) => ancestor.pid === host.pid)
-  return placed ? { rootSessionId, rootKey: incarnation.key } : null
+  // A recorded host must be this very process tree's.
+  if (host !== undefined) {
+    return processIdentityLiveness(host) === 'alive' && chain.some((ancestor) => ancestor.pid === host.pid)
+      ? { rootSessionId, rootKey: incarnation.key } : null
+  }
+  // Otherwise the nearest `agy` or app `language_server` runs both the root
+  // and this subagent, since a child conversation never leaves its root's
+  // process. Registration must still check this host is alive.
+  const nearest = chain.slice(1).find((ancestor) => isAntigravityHost(ancestor.name))
+  const start = nearest === undefined ? null : startOf(nearest.pid)
+  return nearest === undefined || start === null ? null
+    : { rootSessionId, rootKey: incarnation.key, rootHost: { pid: nearest.pid, start } }
 }

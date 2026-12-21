@@ -98,6 +98,14 @@ export function markSessionEnded(sessionId: string, env: NodeJS.ProcessEnv, now:
   return withFileLock(`${stateFile}.lock`, () => markSessionEndedUnlocked(sessionId, env, now))
 }
 
+// Only the observer of this start may end it. A resume can race the
+// observer between its last process check and acquisition of the state lock.
+export function markCurrentSessionEnded(sessionId: string, env: NodeJS.ProcessEnv, now: number, expectedKey: string): SessionEndMarker | null {
+  return withFileLock(`${sessionStatePath(sessionId, env)}.lock`, () =>
+    readSessionIncarnation(sessionId, env)?.key === expectedKey && !sessionHasEnded(sessionId, env)
+      ? markSessionEndedUnlocked(sessionId, env, now) : null)
+}
+
 function markSessionEndedUnlocked(sessionId: string, env: NodeJS.ProcessEnv, now: number): SessionEndMarker {
   const current = readSessionIncarnation(sessionId, env)
   const marker = { stamp: lifecycleStamp(now), ends: current?.key ?? null }

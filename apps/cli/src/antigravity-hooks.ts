@@ -201,7 +201,12 @@ export function antigravityHookEnvelope(event: string, input: HookEnvelope):
   if (child && event !== 'session-start' && event !== 'pre-tool-use') return { skip: 'antigravity-child-conversation' }
   // The conversation's own later model call, or its turn ending without a
   // continuation: no lifecycle, but staged input and activity still apply.
-  if (event === 'user-prompt-submit' && native['invocationNum'] !== 0) return { skip: 'antigravity-continuation-model-call', sessionId: conversationId }
+  if (event === 'user-prompt-submit' && native['invocationNum'] !== 0) {
+    const n = native['invocationNum']
+    return typeof n === 'number' && Number.isSafeInteger(n) && n > 0
+      ? { skip: 'antigravity-continuation-model-call', sessionId: conversationId }
+      : { skip: 'antigravity-continuation-model-call' }
+  }
   if (event === 'stop' && native['terminationReason'] !== 'NO_TOOL_CALL') return { skip: 'antigravity-stop-cannot-continue', sessionId: conversationId }
   const workspaces = Array.isArray(native['workspacePaths']) ? native['workspacePaths'] : []
   const cwd = text(native['cwd']) ?? workspaces.map(text).find((path) => path !== undefined)

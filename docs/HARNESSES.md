@@ -105,24 +105,22 @@ Orca asks you to stop background tasks before clearing a bot chat. Stop the
 Notifai monitor before using `/clear`. Closing the bot tab leaves the
 conversation running in Activity.
 
-**Antigravity.** Verified with the Antigravity CLI (`agy`) on macOS. In an Orca
-chat, a question never holds the conversation: its turn ends, you can keep
-messaging the agent, and your answer arrives like a note. In a terminal, the
-Antigravity app or the IDE, when the agent asks, the conversation waits at the
-end of its turn and carries on with your answer. A message you type meanwhile waits behind it; press Esc to
-stop waiting, and your answer then arrives with your next message.
+**Antigravity.** On macOS, a working conversation can take notes, answers
+and answer edits at its next model call. An idle Orca chat receives a short
+wake by mail from the chat itself. If Orca has stopped the conversation but
+still lists it, Notifai can wake it there.
 
-In an Orca chat, answers, notes and answer edits reach an Antigravity
-conversation whether it is working or idle. A working conversation gets them
-at its next step, and so does the turn your own next message starts. An idle
-one gets a short wake from Notifai, which shows in the chat as mail from the
-chat itself. When Orca stops an idle chat, your devices show it
-out of reach and still take notes; the wake starts it again. In a terminal,
-notes and answer edits reach a conversation only while it is working; between
-turns your devices offer none. Your devices show a conversation running while
-its `agy` process runs. In the Antigravity app and the IDE, notes and answer
-edits are not available yet, and your devices do not show whether those
-conversations are running.
+In a terminal, the Antigravity app or its IDE, Notifai checks whether the
+agent's own command shell can reach this conversation through the Antigravity
+CLI. Once verified, a question can finish its turn while you decide. An answer,
+note or edit wakes the same conversation with a short message from the agent
+to itself. The wake contains none of your input.
+
+Without a verified route, notes and edits are available only while the agent
+is working. The conversation waits at the end of its turn for an answer.
+Press Esc to release the wait. Your next message can bring the answer with it.
+Closing the terminal expires open questions. Reopening the conversation and
+sending a prompt activates it again.
 
 ## What setup installs
 

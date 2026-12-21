@@ -1,3 +1,4 @@
+import { offerAntigravityWake } from './antigravity-attendant.js'
 import { noteImagesCommand } from './commands-note-images.js'
 import { readFileSync } from 'node:fs'
 import { Command, Option } from 'commander'
@@ -272,6 +273,10 @@ export function buildProgram(deps: CommandDeps, options: BuildProgramOptions = {
         return
       }
       options.beforeAction?.(admission)
+      if (deps.env['ANTIGRAVITY_CONVERSATION_ID'] && ['guidance show', 'ask', 'acknowledge', 'send', 'receive', 'session rename'].includes(commandPath(actionCommand))) {
+        try { offerAntigravityWake(deps.cwd, deps.env) }
+        catch { /* Optional route. The hook-only path still handles this command. */ }
+      }
       // Hooks and internal processes write to a harness, not to a reader.
       // Registry management must still report its own JSON error when that
       // registry is unreadable; it needs no cwd Project or repository notice.

@@ -7,7 +7,7 @@ import { grokTerminalStartKey } from './grok-terminal-session.js'
 import { processAncestry } from './process-ancestry.js'
 import { currentProcessIdentity, processIdentityLiveness, type ProcessIdentity } from './process-identity.js'
 import { readAttendantLease } from './session-attendant-state.js'
-import { drainSessionInputs, forgetQueuedInputWake, hasSessionInputs } from './session-inputs.js'
+import { drainSessionInputs, forgetRemovedInputWake, forgetQueuedInputWake, hasSessionInputs } from './session-inputs.js'
 
 /**
  * The Grok process a verified route wakes, when this process runs under it.
@@ -25,11 +25,24 @@ export async function receiveSessionInputs(
   deps: CommandDeps, sessionId: string, write: (text: string) => void,
   context: 'hook' | 'command' = 'hook', commandDeadline?: number,
 ): Promise<boolean> {
-  const lease = readAttendantLease(sessionId, deps.env)
+  let lease = readAttendantLease(sessionId, deps.env)
   const incarnation = readSessionIncarnation(sessionId, deps.env)
   const owner = incarnation?.harness_process ?? grokHostOwner(sessionId, deps.env, incarnation?.incarnation)
-  const terminalOwner = readSessionState(sessionId, deps.env).grok_host_owner?.terminal === true
+  const state = readSessionState(sessionId, deps.env)
+  const terminalOwner = state.grok_host_owner?.terminal === true
   if (!hasSessionInputs(sessionId, deps.env, lease)) return false
+  // A resumed Antigravity conversation can reach its first model call
+  // before the replacement observer acquires the lease needed for a claim.
+  // Wait only on actual claim debt and never follow a change of owner.
+  if (state.harness === 'antigravity' && context === 'hook' && incarnation && owner &&
+      state.waiting_answers?.some(answer => answer.delivery_claim)) {
+    const until = performance.now() + 1_500
+    while (lease?.incarnation !== incarnation.incarnation && performance.now() < until) {
+      if (sessionHasEnded(sessionId, deps.env) || readSessionIncarnation(sessionId, deps.env)?.key !== incarnation.key) return false
+      await sleep(50)
+      lease = readAttendantLease(sessionId, deps.env)
+    }
+  }
   const mayWrite = (): boolean => {
     const current = readAttendantLease(sessionId, deps.env)
     if (sessionHasEnded(sessionId, deps.env)) return false
@@ -50,12 +63,19 @@ export async function receiveSessionInputs(
   const client = makeClient(deps, credential.baseUrl, `Bearer nfm_${credential.machineId}.${credential.secret}`, {
     timeoutMs: context === 'command' ? 20_000 : 750, deadlineAt, now,
   })
-  return drainSessionInputs({
+  const presented = await drainSessionInputs({
     lease, mayWrite: () => now() < deadlineAt && mayWrite(), write,
     sequencer: { sessionId, env: deps.env, client, writer, log: log(deps),
       wall: now, monotonic: () => performance.now(), recoveryDeadline: performance.now() + 500,
       sleep: async () => undefined },
   })
+  // Antigravity can start a turn for a self-message without including that
+  // message in lastUserInput. Actual presentation settles its wake. Never
+  // erase a later one elected while this read was in flight.
+  if (presented && state.harness === 'antigravity' && state.input_wake !== undefined) {
+    forgetRemovedInputWake(sessionId, deps.env, state.input_wake.token)
+  }
+  return presented
 }
 
 export async function receiveCommand(deps: CommandDeps): Promise<number> {

@@ -1,5 +1,5 @@
 {
-  "current": "af501a0490789aae240163dbd5f4ef221eedfdf181eaa3472f1745ba0a9f968c",
+  "current": "0df68d49444a0a8b5153bd4298b665388cdeb72337ab01d885310870673e9187",
   "releases": [
     {
       "digest": "3e47b01bc6bbfb43e910c660b9964fab6459d75148c3c02dcbcd0be64cfb2963",
@@ -528,6 +528,10 @@
     {
       "digest": "af501a0490789aae240163dbd5f4ef221eedfdf181eaa3472f1745ba0a9f968c",
       "note": "Orca chats can again receive answers and notes when the Orca CLI omits the caller. Keep using the same question and acknowledgement commands."
+    },
+    {
+      "digest": "0df68d49444a0a8b5153bd4298b665388cdeb72337ab01d885310870673e9187",
+      "note": "Antigravity can receive answers, notes and edits between turns through a verified self-message. Run Notifai commands outside its sandbox and acknowledge each input as usual."
     }
   ]
 }

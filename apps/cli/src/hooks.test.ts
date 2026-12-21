@@ -18,6 +18,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe,expect,it,vi } from 'vitest'
+import { antigravityWorking } from './antigravity-attendant.js'
+import { antigravityInputsMarker } from './antigravity-model-call.js'
 import { type ClaudeWakeAdapters } from './claude-wake.js'
 import { ApiCallError, type ApiClient } from './client.js'
 import { guidanceShowCommand as readCurrentGuidance } from './commands-guidance.js'
@@ -56,6 +58,7 @@ import { hubHeartbeatPath } from './hub-ipc.js'
 import { currentProcessIdentity, processStartTime } from './process-identity.js'
 import { inspectQuestionState } from './hook-question-state.js'
 import {
+beginSessionIncarnation, lifecycleStamp,
 writeSessionState as persistSessionState,
 readSessionState
 } from './hook-session-state.js'
@@ -75,7 +78,8 @@ projectBinding
 } from './project-enablement.js'
 import { attendantClaimPath,writeAttendantStatus } from './session-attendant-state.js'
 import { deliveryJournalPath } from './session-delivery.js'
-import { sessionInputWake } from './session-inputs.js'
+import { receiveSessionInputs } from './commands-receive.js'
+import { sessionInputWake, stageSessionMessages, wakeSessionInputs } from './session-inputs.js'
 
 /** Keep unrelated lifecycle fixtures valid under the authored content contract. */
 function registerQuestion(
@@ -730,6 +734,74 @@ describe('terminal-first grace window', () => {
 })
 
 describe('Antigravity internal events', () => {
+  it('observes work resumed by a Stop answer without another prompt, then goes idle at the next Stop', async () => {
+    const h = harness([reply({ text: 'Approve' })])
+    const sessionId = 'agy-resume'
+    const host = currentProcessIdentity()!
+    h.env.NOTIFAI_HOOK_SOURCE_PID = String(host.pid)
+    h.io.out = h.io.out.bind(h.io)
+    h.io.err = h.io.err.bind(h.io)
+    const working = () => antigravityWorking(readSessionState(sessionId, h.env))
+    const base = { conversationId: sessionId, rootConversationId: sessionId, cwd: h.deps.cwd }
+    const marker = antigravityInputsMarker(sessionId, h.env)!
+    beginSessionIncarnation(sessionId, h.env, { stamp: lifecycleStamp(), harnessProcess: host })
+    writeSessionState(sessionId, h.env, { harness: 'antigravity', last_prompt_at: AWAY })
+    registerQuestion(sessionId, h.env, { question: 'Deploy?', request_id: 'req_terminal' }, NOW)
+    await hookRunCommand(h.deps, 'stop', stdin({ ...base, terminationReason: 'NO_TOOL_CALL' }), 'antigravity')
+    expect(h.io.outLines.map(line => JSON.parse(line))).toContainEqual(expect.objectContaining({ decision: 'continue' }))
+    expect(working()).toBe(false)
+    expect(existsSync(marker)).toBe(true)
+    h.advanceClock(10)
+    const next = () => hookRunCommand(h.deps, 'user-prompt-submit', stdin({ ...base, invocationNum: 4 }), 'antigravity')
+    h.env.NOTIFAI_HOOK_SOURCE_PID = '999999'
+    await next()
+    expect(working()).toBe(false)
+    expect(existsSync(marker)).toBe(true)
+    h.env.NOTIFAI_HOOK_SOURCE_PID = String(host.pid)
+    await hookRunCommand(h.deps, 'user-prompt-submit', stdin(base), 'antigravity')
+    expect(working()).toBe(false)
+    expect(existsSync(marker)).toBe(true)
+    await next()
+    expect(existsSync(marker)).toBe(false)
+    expect(working()).toBe(true)
+    expect(h.io.outLines).toHaveLength(1)
+    expect(readSessionState(sessionId, h.env).last_prompt_at).toBe(AWAY)
+    h.advanceClock(10)
+    await hookRunCommand(h.deps, 'stop', stdin({ ...base, terminationReason: 'USER_CANCELED' }), 'antigravity')
+    expect(working()).toBe(false)
+    expect(existsSync(marker)).toBe(false)
+  })
+
+  it('releases the previous wake after each actual handoff even if lastUserInput never echoed it', async () => {
+    const h = harness([])
+    const id = 'agy-wakes'
+    const owner = currentProcessIdentity()!
+    const { incarnation } = beginSessionIncarnation(id, h.env, { stamp: lifecycleStamp(), harnessProcess: owner })
+    const lease = { incarnation, generation: 1 }
+    acquireClaimFile(attendantClaimPath(id, h.env), { incarnation, self_message: true })
+    writeAttendantStatus(id, h.env, { ...lease, phase: 'attending', activity: 'idle', reason: null, accepts_messages: true, updated_at: NOW })
+    writeSessionState(id, h.env, { harness: 'antigravity', last_stop_at: NOW })
+    const factory = h.deps.clientFactory!
+    h.deps.clientFactory = (...args) => ({
+      ...factory(...args),
+      claimDeliveryAttempt: async (_session: string, body: ClaimDeliveryAttemptRequestT) => ({
+        attempt_id: 'att_' + (body.subject.type === 'session_message' ? body.subject.message_id : 'answer'), claim_remaining_ms: 30_000,
+      }),
+      reportDeliveryAttempt: async (attempt_id: string, body: { outcome: string }) => ({ attempt_id, ...body, replayed: false }),
+    } as ApiClient)
+    const wakes: string[] = []
+    const presented: string[] = []
+    for (const word of ['first', 'second', 'third']) {
+      stageSessionMessages(id, h.env, lease, [{ kind: 'note', message_id: 'sm_' + word, created_at: new Date(NOW).toISOString(),
+        body: word, agent_acknowledgement_text_required: true }])
+      await wakeSessionInputs(id, h.env, async text => { wakes.push(text); return 'written' }, undefined, { unique: true })
+      expect(await receiveSessionInputs(h.deps, id, text => { presented.push(text) })).toBe(true)
+      expect(presented.at(-1)).toContain(word)
+      expect(readSessionState(id, h.env).input_wake).toBeUndefined()
+    }
+    expect(new Set(wakes).size).toBe(3)
+  })
+
   it('submits a question from the canonical envelope Notifai hands itself', async () => {
     const h = harness([])
     const sessionId = 'antigravity-submission'
@@ -1578,6 +1650,21 @@ describe('escalation waiter delivery seam', () => {
     expect(outcome.settlementRequired).toBe(true)
     expect(outcome.stdout).toBeUndefined()
     expect(deliver).not.toHaveBeenCalled()
+  })
+
+  it('keeps waiting for a stopped Antigravity chat while its attendant owns the same incarnation', async () => {
+    const h = harness([reply({ text: 'Proceed' })])
+    const id = 'agy-held-chat'
+    const { incarnation } = beginSessionIncarnation(id, h.env, { stamp: lifecycleStamp(), harnessProcess: { pid: 98765432, start: 'gone' } })
+    acquireClaimFile(attendantClaimPath(id, h.env), { incarnation })
+    writeSessionState(id, h.env, { harness: 'antigravity', last_prompt_at: AWAY })
+    registerQuestion(id, h.env, { question: 'Deploy?', request_id: 'req_stopped' }, NOW)
+    const defer = vi.fn(async () => undefined)
+    await runEscalationWaiter({ ...waiterContext(h), harness: 'antigravity' }, {
+      sessionId: id, envelope: { session_id: id }, recordStop: false,
+      route: { kind: 'session-queue', deliver: vi.fn(), defer }, processDeadlineAt: h.deps.now!() + 60_000,
+    })
+    expect(defer).toHaveBeenCalledOnce()
   })
 
   it('stops holding a stop_hook_active continuation that never acknowledges, while another question waits', async () => {

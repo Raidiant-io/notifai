@@ -51,7 +51,7 @@ export interface HookEnvelope {
   /** Private detached-observer handoff; must match the current local key. */
   antigravity_incarnation_key?: string
   /** Private detached-observer handoff: the `agy` process that ran the starting hook. */
-  antigravity_host?: { pid: number; start: string; kind: 'acp' | 'terminal' }
+  antigravity_host?: { pid: number; start: string; kind: 'acp' | 'terminal' | 'hub' }
   promptId?: string
   subagentType?: string
   subagentId?: string
@@ -167,6 +167,8 @@ export interface SessionState {
   last_prompt_at?: number
   /** Epoch ms of the last observed Stop hook, distinct from prompt routing. */
   last_stop_at?: number
+  /** First observed model call after an Antigravity Stop continued the turn. */
+  antigravity_continued_at?: number
   /**
    * Questions registered by `notifai ask`, in registration order, each
    * awaiting escalation or its answer. A list, deliberately: registering a

@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { antigravitySubagentConversation, antigravitySubagentRoot, antigravitySubagentShell } from './antigravity-subagent.js'
+import { QuestionRegistrationChanged, registerQuestion } from './hook-lifecycle.js'
 import { beginSessionIncarnation, lifecycleStamp } from './hook-session-state.js'
 import { currentProcessIdentity } from './process-identity.js'
 
@@ -29,9 +30,18 @@ describe('Antigravity subagent root', () => {
     expect(antigravitySubagentShell({ ANTIGRAVITY_CONVERSATION_ID: CHILD })).toBe(false)
   })
 
-  it('names the activated root for a subagent shell below an agy process', () => {
+  // A root activated before host binding still needs a live process.
+  it('names the activated root and its host for a subagent shell below an agy process', () => {
     const h = fixture(false)
-    expect(antigravitySubagentRoot(h.shell, h.chain)).toEqual({ rootSessionId: ROOT, rootKey: h.owner.key })
+    expect(antigravitySubagentRoot(h.shell, h.chain)).toEqual({ rootSessionId: ROOT, rootKey: h.owner.key, rootHost: h.host })
+  })
+
+  it('names the root and its host for a subagent shell below the Antigravity app\'s language_server', () => {
+    const h = fixture(false)
+    const app = [{ pid: 9_000_001, name: 'zsh' }, { pid: h.host.pid, name: 'language_server' }, { pid: 1, name: 'launchd' }]
+    expect(antigravitySubagentRoot(h.shell, app)).toEqual({ rootSessionId: ROOT, rootKey: h.owner.key, rootHost: h.host })
+    // A host whose start cannot be read is no evidence.
+    expect(antigravitySubagentRoot(h.shell, app, () => null)).toBeNull()
   })
 
   it('requires the agy process recorded for the root, when one was', () => {
@@ -47,5 +57,18 @@ describe('Antigravity subagent root', () => {
     expect(antigravitySubagentRoot(h.shell, tmuxPane)).toBeNull()
     expect(antigravitySubagentRoot({ ...h.shell, ANTIGRAVITY_ROOT_CONVERSATION_ID: 'never-started' }, h.chain)).toBeNull()
     expect(antigravitySubagentRoot(h.shell, null)).toBeNull()
+  })
+
+  it('registers a placed subagent\'s question on a root with no recorded process only while the placed host runs', () => {
+    const h = fixture(false)
+    const guard = (start: string) => ({ owner_key: h.owner.key, owner_host: { pid: h.host.pid, start }, machineStillMatches: () => true })
+    const question = (text: string) => ({ question: text, service_identity: { base_url: 'https://api.example', machine_id: 'mac_1' } })
+    expect(registerQuestion(ROOT, h.env, question('Beta or Stable?'), Date.now(), undefined, guard(h.host.start)).registered).toBe(true)
+    // The host that was found has gone (its pid now names another process).
+    expect(() => registerQuestion(ROOT, h.env, question('Now or later?'), Date.now(), undefined, guard('not-its-start')))
+      .toThrow(QuestionRegistrationChanged)
+    // Without any host to check, nothing is registered on the root's behalf.
+    expect(() => registerQuestion(ROOT, h.env, question('Here or there?'), Date.now(), undefined,
+      { owner_key: h.owner.key, machineStillMatches: () => true })).toThrow(QuestionRegistrationChanged)
   })
 })

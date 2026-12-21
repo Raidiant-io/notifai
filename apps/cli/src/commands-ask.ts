@@ -34,7 +34,7 @@ import type { PendingQuestion, QuestionAsker } from './hook-types.js'
 import { CLAUDE_QUESTION_TOOL } from './claude-question-bindings.js'
 import { CLAUDE_PICKER_MATCHER } from './hook-events.js'
 import { handBackInput, recordHandBack, type ClaudePickerInput } from './claude-picker-handback.js'
-import { processIdentityLiveness } from './process-identity.js'
+import { processIdentityLiveness, type ProcessIdentity } from './process-identity.js'
 import { currentCodexQuestionContext, type NativeQuestionAdmission } from './codex-question-bindings.js'
 import { hermesQuestionRouteReady } from './session-attendant-state.js'
 import { codexRoutingTrustFindings, findInstallations, hasRetiredClaudeStop, removeRetiredClaudeStop, handlerEvent, summarizeCodexTrustFindings } from './install-hooks.js'
@@ -520,9 +520,10 @@ function recordRegisteredQuestion(
   wait = false,
   rootKey?: string,
   asker?: QuestionAsker,
+  rootHost?: ProcessIdentity,
 ): number | Promise<number> {
   const ordinary = () => persistRegisteredQuestion(deps, sessionId, built, draft, service, json, wait,
-    undefined, rootKey, rootKey !== undefined || asker !== undefined, asker)
+    undefined, rootKey, rootKey !== undefined || asker !== undefined, asker, rootHost)
   // A wait ends the turn, and Codex drops every open card at turn end, so a
   // waiting ask never links one. Codex offers no subagent the card at all.
   if (wait || rootKey !== undefined || asker !== undefined) return ordinary()
@@ -846,6 +847,7 @@ function persistRegisteredQuestion(
   ownerKey?: string,
   worker = false,
   asker?: QuestionAsker,
+  ownerHost?: ProcessIdentity,
 ): number {
   let registered: RegisteredQuestion
   const credential = deps.store.load()
@@ -874,7 +876,8 @@ function persistRegisteredQuestion(
       },
       (deps.now ?? Date.now)(),
       nativeAdmission,
-      { ...(ownerKey === undefined ? {} : { owner_key: ownerKey }), machineStillMatches: () => {
+      { ...(ownerKey === undefined ? {} : { owner_key: ownerKey }), ...(ownerHost === undefined ? {} : { owner_host: ownerHost }),
+        machineStillMatches: () => {
         const current = deps.store.load()
         return current !== null && current.machineId === service.machine_id && current.baseUrl === service.base_url
       } },
@@ -1067,6 +1070,7 @@ async function uploadAskMedia(
   service: ServiceIdentity,
   rootKey?: string,
   asker?: QuestionAsker,
+  rootHost?: ProcessIdentity,
 ): Promise<number> {
   const authed = authedClient(deps, config)
   if (!authed) {
@@ -1111,7 +1115,7 @@ async function uploadAskMedia(
   if (!ready.ok) {
     return askFailure(deps, flags, ready.code ?? 'invalid_draft', 'draft', ready.error, ready.remedy ?? 'fix the reported field and retry')
   }
-  return recordRegisteredQuestion(deps, sessionId, built, ready.draft, service, flags.json === true, flags.wait === true, rootKey, asker)
+  return recordRegisteredQuestion(deps, sessionId, built, ready.draft, service, flags.json === true, flags.wait === true, rootKey, asker, rootHost)
 }
 
 /**
@@ -1435,6 +1439,7 @@ function askCommandOutcome(
   // costs no media round trip; registration repeats it under the session lock.
   const open = findOpenEqualQuestion(readSessionState(sessionId, deps.env), built.questions)
   const rootKey = active!.harness === 'codex' || active!.harness === 'antigravity' ? active!.rootKey : undefined
+  const rootHost = rootKey === undefined ? undefined : active!.rootHost
   // A subagent asks for its root Agent Session; the root is told which one
   // asked when the answer arrives (`claude-subagent.ts`, `codex-subagent.ts`).
   const asker = askingSubagent(deps, active!.harness, sessionId, rootKey, built)
@@ -1453,10 +1458,11 @@ function askCommandOutcome(
       { base_url: credential.baseUrl, machine_id: credential.machineId },
       rootKey,
       asker,
+      rootHost,
     )
   }
   return recordRegisteredQuestion(deps, sessionId, built, preflight.draft,
-    { base_url: credential.baseUrl, machine_id: credential.machineId }, flags.json === true, flags.wait === true, rootKey, asker)
+    { base_url: credential.baseUrl, machine_id: credential.machineId }, flags.json === true, flags.wait === true, rootKey, asker, rootHost)
 }
 
 /** The subagent asking for this root Agent Session, when the harness's own records name it. */
