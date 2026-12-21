@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [14.10.2](https://github.com/Raidiant-io/notifai/compare/v14.10.1...v14.10.2) (2026-12-21)
+
+### Bug Fixes
+
+* On macOS, replies, notes and edits can wake an idle Antigravity conversation when Antigravity confirms the connection. You can also send notes while the agent continues working after an answer.
+* Reopening an Antigravity terminal conversation restores replies. Closing the terminal expires its open questions so you won’t answer a conversation that has already ended.
+* Delegated questions in Antigravity can reach the conversation that started the work in the app and IDE.
+
 ## [14.10.1](https://github.com/Raidiant-io/notifai/compare/v14.10.0...v14.10.1) (2026-12-17)
 
 ### Bug Fixes
