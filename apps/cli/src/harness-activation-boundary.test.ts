@@ -11,7 +11,10 @@ import { disableProject, enableProject, projectBinding } from './project-enablem
 import { readOpenclawGeneration } from './openclaw-generation.js'
 import { readSessionIncarnation } from './hook-session-state.js'
 
-// Each case starts the real CLI several times; a busy machine needs more than the default budget.
+// Each case starts the real CLI several times; a busy machine needs more than the default budgets,
+// for the case and for each hook, whose limit is not the subject here.
+const timeoutSeconds = 60
+
 describe('generated activation through the real isolated CLI', { timeout: 120_000 }, () => {
   it('keeps disabled OpenCode Projects silent and activates from the next User prompt in the same Agent Session', async () => {
     const root = mkdtempSync(path.join(os.tmpdir(), 'notifai-activation-boundary-'))
@@ -22,7 +25,7 @@ describe('generated activation through the real isolated CLI', { timeout: 120_00
       execPath: process.execPath,
       scriptPath: fileURLToPath(new URL('../dist/main.js', import.meta.url)),
     }, path.join(root, 'adapter-home'))
-    const source = opencodePluginSource({ adapterPath: adapter.path, timeoutSeconds: 10 })
+    const source = opencodePluginSource({ adapterPath: adapter.path, timeoutSeconds })
     const modulePath = path.join(root, 'opencode.mjs')
     writeFileSync(modulePath, source)
     const generated = await import(modulePath) as {
@@ -71,7 +74,7 @@ describe('generated activation through the real isolated CLI', { timeout: 120_00
       scriptPath: fileURLToPath(new URL('../dist/main.js', import.meta.url)),
     }, path.join(root, 'adapter-home'))
     const modulePath = path.join(root, 'openclaw.mjs')
-    writeFileSync(modulePath, openclawPluginSource({ adapterPath: adapter.path, timeoutSeconds: 10 }))
+    writeFileSync(modulePath, openclawPluginSource({ adapterPath: adapter.path, timeoutSeconds }))
     type Handler = (event: object, ctx: object) => Promise<{ prependContext?: string } | undefined>
     const generated = await import(modulePath) as {
       default: { register(api: { on(name: string, handler: Handler): void }): void }
