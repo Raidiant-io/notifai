@@ -1,5 +1,5 @@
 {
-  "current": "55ff09b1dea113aa9893fe532b7331e314524a4f97237af52926ab7b5bdaf1f0",
+  "current": "b28524c0208eac7672285c2fb4dc56368aef78ac3442891fe7a99b6ac66346a9",
   "releases": [
     {
       "digest": "3e47b01bc6bbfb43e910c660b9964fab6459d75148c3c02dcbcd0be64cfb2963",
@@ -534,7 +534,7 @@
       "note": "Antigravity can receive answers, notes and edits between turns through a verified self-message. Run Notifai commands outside its sandbox and acknowledge each input as usual."
     },
     {
-      "digest": "55ff09b1dea113aa9893fe532b7331e314524a4f97237af52926ab7b5bdaf1f0",
+      "digest": "b28524c0208eac7672285c2fb4dc56368aef78ac3442891fe7a99b6ac66346a9",
       "note": "After a compaction in Claude Code, a conversation that has subagents is now told to run `notifai guidance check` from the start, the form its next Notification Request accepts. Conversations without subagents keep running `notifai guidance`."
     }
   ]

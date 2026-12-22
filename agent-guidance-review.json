@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "behavior_digest": "sha256:58d9d8ea44669fa7270bc1af24c3ea9b3f55b059d68ff7333a6dd1763463e156",
+  "behavior_digest": "sha256:d4c8cf92558c13aa8755c03aef43fa6d33005d2030e5eac5324fda9b5a84d6c6",
   "outcome": "guidance-updated",
   "surfaces_reviewed": [
     "lifecycle-hooks",
