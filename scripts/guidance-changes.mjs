@@ -10,11 +10,12 @@ import { repositoryRoot } from './cross-platform.mjs'
 export function shippedGuidanceDigest(root) {
   return behaviorDigest(root, ['apps/cli/src', 'skills/notifai']).slice(7)
 }
+class MissingGuidanceNote extends Error {}
 export function checkGuidanceChanges(root) {
   const catalog = JSON.parse(readFileSync(path.join(root, 'skills/guidance-changes.json'), 'utf8'))
   const digest = shippedGuidanceDigest(root)
   if (catalog.current !== digest || catalog.releases?.at(-1)?.digest !== digest) {
-    throw new Error('Shipped guidance changed without a release-authored note. Run pnpm guidance:note --file <note-file>.')
+    throw new MissingGuidanceNote('Shipped guidance changed without a release-authored note: any edit under apps/cli/src or skills/notifai counts. Run pnpm guidance:note --file <note-file>.')
   }
   const seen = new Set()
   for (const release of catalog.releases) {
@@ -23,6 +24,17 @@ export function checkGuidanceChanges(root) {
     seen.add(release.digest)
   }
   return catalog
+}
+// The note is written last, over the finished source, so a build made while
+// still editing only says it is missing; tests need that build. CI refuses,
+// and packaging and check:release run checkGuidanceChanges themselves.
+export function checkGuidanceChangesForBuild(root, env = process.env, warn = console.warn) {
+  try {
+    checkGuidanceChanges(root)
+  } catch (error) {
+    if (!(error instanceof MissingGuidanceNote) || env.CI) throw error
+    warn(`Development build only. ${error.message}`)
+  }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2)

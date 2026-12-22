@@ -9,8 +9,12 @@ import { inferredProjectName } from './project-enablement.js'
 import { shellQuote } from './reopen-terminal.js'
 import { rootGuidanceDigest, rootGuidanceText } from './session-activation.js'
 
-export function guidanceSessionNeedsToken(deps: Pick<CommandDeps, 'cwd' | 'env' | 'now'>): boolean {
-  const active = sourceContextHarnessSession(deps.env, deps.cwd, (deps.now ?? Date.now)())
+/**
+ * Whether a shell of this conversation must name itself with a token. `known` is the conversation a hook
+ * was called for, which its environment may not carry; a shell knows only its environment.
+ */
+export function guidanceSessionNeedsToken(deps: Pick<CommandDeps, 'cwd' | 'env' | 'now'>, known?: { harness: string; sessionId: string }): boolean {
+  const active = known ?? sourceContextHarnessSession(deps.env, deps.cwd, (deps.now ?? Date.now)())
   return active?.harness === 'cursor' || (active?.harness === 'claude-code' && active.sessionId !== undefined &&
     claudeSessionHasSubagents(active.sessionId, deps.env, deps.cwd))
 }

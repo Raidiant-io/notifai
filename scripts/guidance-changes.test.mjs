@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { checkGuidanceChanges, shippedGuidanceDigest } from './guidance-changes.mjs'
+import { checkGuidanceChanges, checkGuidanceChangesForBuild, shippedGuidanceDigest } from './guidance-changes.mjs'
 
 test('a reordered shipped instruction requires an authored note for its exact digest', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'guidance-notes-'))
@@ -22,6 +22,10 @@ test('a reordered shipped instruction requires an authored note for its exact di
     checkGuidanceChanges(root)
     writeFileSync(skill, 'Send.\nValidate.\n')
     assert.throws(() => checkGuidanceChanges(root), /without a release-authored note/)
+    const warnings = []
+    checkGuidanceChangesForBuild(root, {}, message => warnings.push(message))
+    assert.equal(warnings.length, 1)
+    assert.throws(() => checkGuidanceChangesForBuild(root, { CI: 'true' }), /without a release-authored note/)
     const current = shippedGuidanceDigest(root)
     releases.push({ digest: current, note: 'Send before validating.' })
     writeFileSync(catalog, JSON.stringify({ current, releases }))

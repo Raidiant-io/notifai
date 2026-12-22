@@ -21,7 +21,7 @@ recordGuidanceGiven,
 shippedSkill
 } from './guidance-currency.js'
 import { personalProjectGuidanceDir } from './guidance.js'
-import { rootGuidanceDigest,rootGuidanceText } from './session-activation.js'
+import { rootGuidanceDelivery,rootGuidanceDigest,rootGuidanceText } from './session-activation.js'
 
 function setup() {
   const root = mkdtempSync(path.join(os.tmpdir(), 'notifai-guidance-currency-'))
@@ -155,6 +155,19 @@ describe.each(['cursor', 'claude-code'] as const)('public CLI guidance recovery 
       expect(recovered.stdout + recovered.stderr).not.toContain('guidance_required')
     },
   )
+})
+
+
+it('tells a compacted Claude Code conversation with subagents to run the check its shell will demand', () => {
+  const { cwd, env } = setup()
+  env.CLAUDE_CONFIG_DIR = path.join(env.HOME!, '.claude')
+  const children = path.join(env.CLAUDE_CONFIG_DIR, 'projects/p/compacted/subagents')
+  mkdirSync(children, { recursive: true })
+  // The hook learns its session from Claude Code's envelope; its environment may not name one.
+  expect(rootGuidanceDelivery(cwd, env, 'claude-code', 'compacted').needsToken).toBe(false)
+  writeFileSync(path.join(children, 'agent-worker.jsonl'), '')
+  expect(rootGuidanceDelivery(cwd, env, 'claude-code', 'compacted').needsToken).toBe(true)
+  expect(rootGuidanceDelivery(cwd, env, 'codex', 'compacted').needsToken).toBe(false)
 })
 
 

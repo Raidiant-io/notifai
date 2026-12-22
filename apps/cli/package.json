@@ -15,7 +15,7 @@
     "pretest": "pnpm run build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node ../../scripts/run-cli-tests.mjs",
-    "prepack": "pnpm run build"
+    "prepack": "node ../../scripts/guidance-changes.mjs && pnpm run build"
   },
   "dependencies": {
     "@clack/prompts": "^1.7.0",

@@ -153,4 +153,5 @@ bytes.
 
 Authored PR text is UTF-8 via `gh pr create/edit --body-file`, followed by read-back.
 Use Conventional Commits and SemVer. Changes to shipped guidance need an authored
-note (`pnpm guidance:note --file <note-file>`); builds verify that catalog.
+note (`pnpm guidance:note --file <note-file>`), written once the source is final.
+CI, package builds and `check:release` refuse without it; a local build only warns.

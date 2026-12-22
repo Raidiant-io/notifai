@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "behavior_digest": "sha256:a9f1a083bcfdee27ac239285afac9dc158e62402c1c86eb8345bdb934032820e",
+  "behavior_digest": "sha256:58d9d8ea44669fa7270bc1af24c3ea9b3f55b059d68ff7333a6dd1763463e156",
   "outcome": "guidance-updated",
   "surfaces_reviewed": [
     "lifecycle-hooks",
@@ -9,5 +9,5 @@
     "cli-readiness",
     "domain-terms"
   ],
-  "reason": "Antigravity can wake a verified root conversation between turns through its own CLI. Updated the harness reference, setup guide and doctor to distinguish self-messages, Orca mail and the held Stop fallback. Only a wake travels through the host. The same foreground claims, acknowledgement commands and domain terms apply."
+  "reason": "The session-start notice now recognizes a Claude Code conversation with subagents from the session its hook names, so it gives the token form of the guidance check that the conversation's next request requires. The wording of both forms, the skill, harness setup, readiness checks and domain terms already describe this and are unchanged."
 }

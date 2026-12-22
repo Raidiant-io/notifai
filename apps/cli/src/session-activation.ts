@@ -50,7 +50,7 @@ export function rootGuidanceText(cwd: string, env: NodeJS.ProcessEnv, topics?: r
 export function rootGuidanceDelivery(cwd: string, env: NodeJS.ProcessEnv, harness?: HookHarness, sessionId?: string) {
   const generation = sessionId === undefined ? undefined : guidanceGeneration(sessionId, env)
   const text = rootGuidanceText(cwd, env)
-  return { generation, needsToken: guidanceSessionNeedsToken({ cwd, env }), digest: rootGuidanceDigest(cwd, env, text), text, skill: installedSkill(cwd, env, harness),
+  return { generation, needsToken: guidanceSessionNeedsToken({ cwd, env }, harness !== undefined && sessionId !== undefined ? { harness, sessionId } : undefined), digest: rootGuidanceDigest(cwd, env, text), text, skill: installedSkill(cwd, env, harness),
     initialContext: rootActivationContext(cwd, env, [], harness === 'hermes' ? HERMES_SECTION_MAX_BYTES : GUIDANCE_CONTEXT_MAX_BYTES, undefined, false, harness) }
 }
 
