@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [14.11.0-beta.1](https://github.com/Raidiant-io/notifai/compare/v14.10.2...v14.11.0-beta.1) (2026-12-22)
+
+### Features
+
+* The desktop app can show which Codex accounts your sessions run on, how much of each limit is used and when it resets. It is off until you turn it on in Settings › Agent accounts. No email address or Codex sign-in is sent.
+
+### Bug Fixes
+
+* After Claude Code compacts a conversation that has subagents, the agent gets the right first step before its next notification, instead of being refused once.
+
 ## [14.10.2](https://github.com/Raidiant-io/notifai/compare/v14.10.1...v14.10.2) (2026-12-21)
 
 ### Bug Fixes
