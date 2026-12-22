@@ -94,7 +94,7 @@ test('Ubuntu owns consolidated generic evidence while native jobs stay boundary-
 
 test('public hosted workflows exist only for release preparation, publication and the Codex card canary', () => {
   assert.deepEqual(
-    ['ci.yml', 'codex-card-canary.yml', 'prepare-native-release.yml', 'publish-native-release.yml', 'publish.yml', 'release-please.yml', 'standalone-candidate.yml', 'windows-access.yml', 'windows-question-forms.yml'],
+    ['ci.yml', 'codex-card-canary.yml', 'prepare-native-release.yml', 'publish-native-release.yml', 'publish.yml', 'release-please.yml', 'rerun-lost-runners.yml', 'standalone-candidate.yml', 'windows-access.yml', 'windows-question-forms.yml'],
     readdirSync('.github/workflows').filter(name => name.endsWith('.yml')).sort(),
   )
   assert.equal(ciWorkflow.jobs['dependency-review'], undefined)
@@ -107,6 +107,15 @@ test('public hosted workflows exist only for release preparation, publication an
   assert.deepEqual(Object.keys(windowsForms.on).sort(), ['workflow_call', 'workflow_dispatch'])
   assert.deepEqual(windowsForms.permissions, {contents: 'read'})
   assert.doesNotMatch(read('.github/workflows/windows-question-forms.yml'), /secrets\./)
+})
+
+test('the lost-runner rerun follows only the release, from main, and can do nothing but rerun it', () => {
+  const text = read('.github/workflows/rerun-lost-runners.yml')
+  const rerun = parse(text)
+  assert.deepEqual(rerun.on, { workflow_run: { workflows: ['publish'], types: ['completed'] } })
+  assert.deepEqual(rerun.permissions, {})
+  assert.deepEqual(rerun.jobs.rerun.permissions, { contents: 'read', actions: 'write' })
+  assert.doesNotMatch(text, /\bsecrets\.|\bvars\.|\bref:/u)
 })
 
 test('the Codex card canary is the only clock-driven workflow and watches an external dependency without secrets', () => {
