@@ -1,5 +1,5 @@
 {
-  "current": "b28524c0208eac7672285c2fb4dc56368aef78ac3442891fe7a99b6ac66346a9",
+  "current": "6a7ac93c8bc9d9556f4c640ce68b1760cb0cd980f797dc042c14b77de4052ce2",
   "releases": [
     {
       "digest": "3e47b01bc6bbfb43e910c660b9964fab6459d75148c3c02dcbcd0be64cfb2963",
@@ -536,6 +536,10 @@
     {
       "digest": "b28524c0208eac7672285c2fb4dc56368aef78ac3442891fe7a99b6ac66346a9",
       "note": "After a compaction in Claude Code, a conversation that has subagents is now told to run `notifai guidance check` from the start, the form its next Notification Request accepts. Conversations without subagents keep running `notifai guidance`."
+    },
+    {
+      "digest": "6a7ac93c8bc9d9556f4c640ce68b1760cb0cd980f797dc042c14b77de4052ce2",
+      "note": "Your commands and duties stay the same. When the User turns on Agent accounts, the Hub reports which Codex account each Agent Session runs on and how much of its limits is used. It does this by itself; there is nothing for you to run or report."
     }
   ]
 }

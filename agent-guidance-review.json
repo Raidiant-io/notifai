@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "behavior_digest": "sha256:10b9626b85ec8e5f73dc46d0a9aaeb6ae0dcd7d5eab04b963c2a83b4f500af12",
+  "behavior_digest": "sha256:fba020471db04759287fa5c9ccc9a5a5a51b3855bff8e1ad36e2296213433919",
   "outcome": "reviewed-no-impact",
   "surfaces_reviewed": [
     "lifecycle-hooks",
@@ -9,5 +9,5 @@
     "cli-readiness",
     "domain-terms"
   ],
-  "reason": "The Hub can report which Codex accounts live Agent Sessions run on and their limits, only while the User has it turned on in the desktop app. It asks the installed Codex itself, outside every hook. Agents run no command for it and are never asked about it: sending, asking, acknowledging, setup and readiness are unchanged. docs/USAGE.md tells people what is read and sent."
+  "reason": "The Hub can report which Codex accounts live Agent Sessions run on and their limits, only while the User has it turned on in the desktop app. It asks the installed Codex itself, outside every hook. Agents run no command for it and are never asked about it: sending, asking, acknowledging, setup and readiness are unchanged. docs/USAGE.md tells people what is read and sent. The release note agents receive says the same: nothing to run or report."
 }
