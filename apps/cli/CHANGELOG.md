@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [14.10.3-beta.1](https://github.com/Raidiant-io/notifai/compare/v14.10.2...v14.10.3-beta.1) (2026-12-26)
+
+### Bug Fixes
+
+* On Windows, updating Notifai now replaces the `notifai` command even while it is in use.
+* After Claude Code compacts a conversation that has subagents, the agent gets the right first step before its next notification, instead of being refused once.
+
 ## [14.10.2](https://github.com/Raidiant-io/notifai/compare/v14.10.1...v14.10.2) (2026-12-21)
 
 ### Bug Fixes
