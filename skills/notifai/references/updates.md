@@ -152,9 +152,10 @@ it can select only the signed stable target.
 its saved channel without downloading an arbitrary historical release.
 
 Use `notifai update --repair --json` for interrupted activation or pending
-launcher repair. A busy Windows launcher can require the reported absolute
-immutable-launcher recovery command after other commands exit. Preserve resident
-owners. `--abandon` discards only an activation that has not committed; it
+launcher repair. On Windows an update replaces the launcher even while Notifai
+commands run. If another program holds its file, the update stays active, the
+previous launcher keeps working and `launcher_update_error` names what Windows
+refused; run the reported `recovery_command` later. Preserve resident owners. `--abandon` discards only an activation that has not committed; it
 preserves runtime versions and data and refuses to undo a committed update.
 Recovery flags cannot be combined with update, channel or guidance operations.
 
