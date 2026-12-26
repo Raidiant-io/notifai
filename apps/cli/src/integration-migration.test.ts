@@ -13,6 +13,8 @@ import { buildHookConfig,codexHookIdentityHash,codexTrustFindings,codexTrustKey,
 import { readSessionState,writeSessionState } from './hook-session-state.js'
 import { installationFaults, localIntegrationAssessment } from './integration-health.js'
 import * as nativeInstallation from './native-installation.js'
+import * as distribution from './distribution.js'
+import type { Installation } from './installation.js'
 import { nativeSkills } from './native-skills.js'
 import { packageVersion } from './release.js'
 import { CLAUDE_COMMAND_RULES, claudeCommandRulesFile, LEGACY_CLAUDE_COMMAND_RULES } from './claude-command-approval.js'
@@ -317,4 +319,21 @@ it('updates the shipped Claude Code SubagentStop reminder while preserving other
   expect(config().hooks.SubagentStop).toEqual([{ hooks: [unrelated] }])
   expect(config().hooks.Stop).toEqual(doc.hooks.Stop)
   expect(installationFaults(claude(), f.deps.hookPlatform)).toEqual([])
+})
+
+it('finishes a Windows launcher the updating release left pending, and reports one that stays held', async () => {
+  for (const held of [false, true]) {
+    const f = fixture('win32'), active = { schema: 1 as const, active: 'a'.repeat(64), previous: null, generation: 2 }
+    const repairLauncher = vi.fn(() => ({ changed: !held, active, launcher_update_pending: held }))
+    vi.spyOn(distribution, 'buildIdentity').mockReturnValue({ version: packageVersion() } as ReturnType<typeof distribution.buildIdentity>)
+    vi.spyOn(nativeInstallation, 'integrationPublication').mockReturnValue(action => action())
+    vi.spyOn(nativeInstallation, 'managedInstallation').mockReturnValue({ repairLauncher,
+      inspect: () => ({ active, pending: false, launcher_update_pending: true }) } as unknown as Installation)
+    await updateResumeCommand(f.deps, { json: true, from: '1.0.0' })
+    const report = JSON.parse(f.out.at(-1)!)
+    expect(repairLauncher).toHaveBeenCalledExactlyOnceWith(2)
+    expect(report.changed.includes('launcher')).toBe(!held)
+    expect(report.diagnostics.some((line: string) => line.includes('update --repair'))).toBe(held)
+    vi.restoreAllMocks()
+  }
 })

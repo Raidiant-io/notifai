@@ -16,7 +16,7 @@ import { isSemVer } from './version.js'
 import { isHookInstallableHarness, questionRoutingCapability } from './harnesses.js'
 import { canonicalPath, sameLocalPath } from './local-path.js'
 import { codexToolHookReady, CODEX_TOOL_HOOK_RECOVERY } from './codex-tool-messages.js'
-import { integrationPublication } from './native-installation.js'
+import { integrationPublication, managedInstallation } from './native-installation.js'
 import { buildIdentity } from './distribution.js'
 import { pendingHookRepairs, withHookRepairIntent } from './integration-repair.js'
 import { codexTrustReader } from './codex-hooks-list.js'
@@ -39,6 +39,18 @@ export function updateWorkPending(deps: CommandDeps): string | null {
     (state.message_acknowledgement_due?.length ?? 0) > 0 ||
     state.accepted !== undefined || (state.delivered_answers?.length ?? 0) > 0
     ? 'Finish outstanding questions, answers and Agent Acknowledgements first; preserve their IDs and waiters.' : null
+}
+
+/** An update runs the previous release's code, and an earlier release could not
+ * replace a launcher that was running. The release it activated finishes that
+ * here, so updating never needs a second command. */
+function finishLauncherUpdate(deps: CommandDeps, changed: string[], diagnostics: string[]): void {
+  try {
+    const installation = managedInstallation(deps), { active, pending, launcher_update_pending: launcherPending } = installation.inspect()
+    if (!launcherPending || pending || active === null) return
+    if (!installation.repairLauncher(active.generation).launcher_update_pending) { changed.push('launcher'); return }
+  } catch { /* Reported like any other launcher that is still pending. */ }
+  diagnostics.push('The Windows launcher is still the previous version; run notifai update --repair --json.')
 }
 
 export async function updateResumeCommand(deps: CommandDeps, flags: { json?: boolean; from?: string; automatic?: boolean }): Promise<number> {
@@ -78,6 +90,7 @@ export async function updateResumeCommand(deps: CommandDeps, flags: { json?: boo
     const setupPending = (file: string | undefined) => file !== undefined && (publish.pending?.() ?? []).some(item =>
       sameLocalPath(item.scope, canonicalPath(path.dirname(file)), deps.hookPlatform ?? process.platform))
     const native = buildIdentity() !== null
+    if (native && (deps.hookPlatform ?? process.platform) === 'win32') finishLauncherUpdate(deps, changed, diagnostics)
     let assessment = localIntegrationAssessment(deps)
     const coexistence = assessment.faults.find(fault => fault.code === 'legacy-native-coexistence')
     if (!native && coexistence !== undefined) {

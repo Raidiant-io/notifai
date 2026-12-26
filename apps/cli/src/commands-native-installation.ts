@@ -4,7 +4,7 @@ import { lstatSync, readFileSync } from 'node:fs'
 import { legacyNpmMigration } from './legacy-npm-migration.js'
 import { EXIT, type CommandDeps } from './commands-core.js'
 import { resolveHookAdapterHome } from './hook-adapter.js'
-import type { Installation, InstallSource } from './installation.js'
+import type { Installation, InstallSource, LauncherUpdateError } from './installation.js'
 import { managedInstallation } from './native-installation.js'
 import { nativeLifecycleCommand } from './cli-bin.js'
 import { ContinuityPending } from './local-continuity.js'
@@ -52,6 +52,11 @@ function resumeIntegration(deps: CommandDeps, executable: string, from: string):
   return { ok: false, integration_complete: false, pending_actions: ['Integration returned no valid report; run notifai update --resume --json.'] }
 }
 
+/** What Windows refused, for a launcher that could not be replaced. */
+function launcherHeld(error: LauncherUpdateError | undefined): string {
+  return `Windows refused to replace the launcher${error ? ` (${error.code} during ${error.operation})` : ''}; another program probably has its file open. The previous launcher keeps working.`
+}
+
 /** Windows updates run in the foreground. Give manual upgrades the same
  * post-activation housekeeping as the Hub without making it an update gate. */
 function cleanupAfterUpgrade(installation: Installation, generation: number): void {
@@ -91,8 +96,8 @@ export async function nativeUpdateCommand(deps: CommandDeps, flags: NativeUpdate
       const repairCommand = `${(deps.hookPlatform ?? process.platform) === 'win32' ? '& ' : ''}'${candidate.launcher.replaceAll("'", (deps.hookPlatform ?? process.platform) === 'win32' ? "''" : "'\\''")}' update --repair --json`
       emit({ ok: !repaired.launcher_update_pending, operation: 'repair', ...repaired,
         ...(repaired.launcher_update_pending ? { recovery_command: repairCommand,
-          message: 'The launcher is busy. Retry from the installed immutable launcher after other commands finish.' } : {}) },
-      repaired.launcher_update_pending ? 'The launcher is busy; retry repair after other commands finish.' : 'Installation recovery and launcher repair are verified.')
+          message: `${launcherHeld(repaired.launcher_update_error)} Run recovery_command once that program is done.` } : {}) },
+      repaired.launcher_update_pending ? `${launcherHeld(repaired.launcher_update_error)} Run ${repairCommand} once that program is done.` : 'Installation recovery and launcher repair are verified.')
       return repaired.launcher_update_pending ? EXIT.failed : EXIT.ok
     }
     const previous = installation.activeRelease(before.active?.generation)
@@ -130,11 +135,15 @@ export async function nativeUpdateCommand(deps: CommandDeps, flags: NativeUpdate
     catch { integration = { ok: false, integration_complete: false, pending_actions: ['Resume integration with notifai update --resume --json.'] } }
     const complete = integration['ok'] === true && integration['files_complete'] === true && integration['migration_complete'] === true
     if (activation.changed && !flags.rollback) cleanupAfterUpgrade(installation, activation.active.generation)
-    const ok = complete && !activation.launcher_update_pending
+    // Resuming in the activated release retries a launcher this process could not replace.
+    const launcherPending = activation.launcher_update_pending && installation.inspect().launcher_update_pending
+    const { launcher_update_error: launcherError, ...activated } = activation
+    const ok = complete && !launcherPending
     emit({ ok, operation: flags.rollback ? 'rollback' : 'update', version: active.version,
-      channel: installation.inspect().channel, ...activation, integration_complete: complete, integration,
-      ...(!ok ? { recovery_command: activation.launcher_update_pending ? 'notifai update --repair --json' : 'notifai update --resume --json' } : {}) },
-    ok ? `Notifai ${active.version} is active and integration is verified.` : `Notifai ${active.version} is active; ${activation.launcher_update_pending ? 'launcher repair' : 'integration'} remains pending.`)
+      channel: installation.inspect().channel, ...activated, launcher_update_pending: launcherPending,
+      ...(launcherPending && launcherError ? { launcher_update_error: launcherError } : {}), integration_complete: complete, integration,
+      ...(!ok ? { recovery_command: launcherPending ? 'notifai update --repair --json' : 'notifai update --resume --json' } : {}) },
+    ok ? `Notifai ${active.version} is active and integration is verified.` : `Notifai ${active.version} is active. ${launcherPending ? `${launcherHeld(launcherError)} Run notifai update --repair once that program is done.` : 'Integration remains pending.'}`)
     return ok ? EXIT.ok : EXIT.failed
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)

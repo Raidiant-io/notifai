@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { lstatSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync } from 'node:fs'
+import { linkSync, lstatSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync } from 'node:fs'
 import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { captureRemovalPlan, executableMember, removalPlan, removePlannedFiles, verifyRemovalPlan, type RemovalPlan } from './installation-removal.js'
@@ -46,8 +46,18 @@ type UninstallPreparation = { status: 'waiting_for_questions' | 'uncertain'; rea
   { status: 'preparing' | 'removing'; token: string; owners: RuntimeOwnerInspection }
 interface VerifiedVersion { directory: string; inventory: ReleaseInventory; artifact: ReleaseArtifact }
 export interface InstallationStatus { active: ActiveGeneration | null; pending: boolean; activation_waiting?: true; uninstall_pending: boolean; bootstrap_pending?: true; pending_integrations?: IntegrationOperation[]; source: InstallSource | null; channel: ReleaseChannel | null; launcher_update_pending: boolean }
-export interface ActivationResult { changed: boolean; active: ActiveGeneration; launcher_update_pending: boolean }
+export interface LauncherUpdateError { code: string; operation: string }
+export interface ActivationResult { changed: boolean; active: ActiveGeneration; launcher_update_pending: boolean
+  /** What the operating system refused while `launcher_update_pending` is true. */
+  launcher_update_error?: LauncherUpdateError }
 type Phase = 'prepared' | 'launcher' | 'metadata' | 'activated' | 'uninstall-planned' | 'uninstall-file-removed' | 'bootstrap-closed' | 'bootstrap-fenced'
+const RETIRED_LAUNCHER = /^\.notifai\.exe\.[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.retired$/
+/** Windows' refusal to touch a file another process has open, or null. */
+function heldFileError(error: unknown): LauncherUpdateError | null {
+  const { code, syscall } = error as NodeJS.ErrnoException
+  return process.platform === 'win32' && code !== undefined && ['EPERM', 'EACCES', 'EBUSY'].includes(code)
+    ? { code, operation: syscall ?? 'unknown' } : null
+}
 const hash = (value: string | Uint8Array): string => createHash('sha256').update(value).digest('hex')
 const buildId = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 function present(file: string): boolean {
@@ -82,6 +92,7 @@ export class Installation {
   private readonly access: InstallationAccess
   private readonly root: string
   private readonly extension: string
+  private launcherError: LauncherUpdateError | null = null
   private readonly probe: (directory: string, inventory: ReleaseInventory) => void
   constructor(private readonly options: { root: string; target: ReleaseTarget; distribution: Distribution;
     access?: InstallationAccess; probe?: (directory: string, inventory: ReleaseInventory) => void; observe?: (phase: Phase) => void;
@@ -734,6 +745,7 @@ export class Installation {
         // Windows cannot unlink this command's executing images. A separately
         // invoked cleanup command must apply the same finite plan after exit.
         if (this.options.target.startsWith('bun-windows-') && !externalCopy) return { status: 'incomplete', recovery_command: this.prepareWindowsCleanup(journal), retained: plan.files.filter(item => present(this.file(item.name))).map(item => this.file(item.name)) }
+        this.removeRetiredLaunchers()
         removePlannedFiles(this.root, plan, (file, directory) => this.owned(file, directory), () => this.options.observe?.('uninstall-file-removed'))
         rmSync(this.file('uninstall.json'))
         return { status: 'removed' }
@@ -1094,6 +1106,35 @@ export class Installation {
       throw new Error('Unowned stable command; preserve it and resolve the command collision')
     }
   }
+  /** Publish a build's launcher as the stable command. Windows refuses to
+   * replace a running program's only name, and the stable command is usually
+   * running: it started this update, and other apps call it at any moment. A
+   * second name for the old file lets the same atomic rename succeed. Running
+   * processes keep the old file and the command is never missing. */
+  private publishLauncher(directory: string): void {
+    const name = `notifai${this.extension}`, stable = this.file(path.join('bin', name))
+    const bytes = readFileSync(path.join(directory, name))
+    this.removeRetiredLaunchers()
+    try { this.write(stable, bytes, true) } catch (error) {
+      if (heldFileError(error) === null || !present(stable)) throw error
+      try { linkSync(stable, this.file(path.join('bin', `.notifai.exe.${randomUUID()}.retired`))) } catch { throw error }
+      try { this.write(stable, bytes, true) } finally { this.removeRetiredLaunchers() }
+    }
+  }
+  /** Windows keeps a running file until its last process exits; whatever stays
+   * is removed by the next launcher replacement, cleanup or uninstall. */
+  private removeRetiredLaunchers(): void {
+    if (this.extension === '') return
+    let names: string[] = []
+    try { names = readdirSync(this.file('bin')) } catch { /* Housekeeping never fails its caller. */ }
+    for (const name of names) {
+      if (RETIRED_LAUNCHER.test(name)) try { rmSync(this.file(path.join('bin', name))) } catch { /* Still running. */ }
+    }
+  }
+  private activationResult(changed: boolean, active: ActiveGeneration, record: InstallRecord): ActivationResult {
+    return { changed, active, launcher_update_pending: record.launcherUpdatePending,
+      ...(record.launcherUpdatePending && this.launcherError ? { launcher_update_error: this.launcherError } : {}) }
+  }
   private transaction(value: unknown): Transaction {
     const item = value as Partial<Transaction> | null
     if (!item || item.schema !== 1 || !['activation', 'launcher', 'channel'].includes(item.kind ?? '')) throw new Error('Invalid installation transaction')
@@ -1184,13 +1225,14 @@ export class Installation {
     const stable = this.file(path.join('bin', `notifai${this.extension}`))
     try {
       if (!present(stable) || hash(readFileSync(stable)) !== next.artifact.launcher_sha256) {
-        this.write(stable, readFileSync(path.join(next.directory, `notifai${this.extension}`)), true)
+        this.publishLauncher(next.directory)
       }
+      this.launcherError = null
       transaction.next.launcherBuild = transaction.to.active
       transaction.next.launcherUpdatePending = false
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code
-      if (process.platform !== 'win32' || !transaction.previous || !['EPERM', 'EACCES', 'EBUSY'].includes(code ?? '')) throw error
+      this.launcherError = heldFileError(error)
+      if (this.launcherError === null || !transaction.previous) throw error
       this.checkStable(transaction.previous)
       transaction.next.launcherBuild = transaction.previous.launcherBuild
       transaction.next.launcherUpdatePending = true
@@ -1219,6 +1261,7 @@ export class Installation {
       if (!active || !installed || active.generation !== expectedGeneration || present(this.file('transaction.json'))) {
         throw new Error('Installation changed or needs recovery before cleanup')
       }
+      this.removeRetiredLaunchers()
       const retention = new RuntimeRetention(this.root, installed.id, this.access, this.options.bootIdentity)
       let owners: RuntimeOwnerInspection | undefined
       const inspect = () => owners ??= retention.inspectOwners(this.options.sessionsDirectory ?? this.file('sessions'), 'cleanup')
@@ -1383,7 +1426,7 @@ export class Installation {
       if (transaction.previous) {
         const prior = this.verifyVersion(transaction.previous.launcherBuild)
         if (!present(stable) || hash(readFileSync(stable)) !== prior.artifact.launcher_sha256) {
-          this.write(stable, readFileSync(path.join(prior.directory, `notifai${this.extension}`)), true)
+          this.publishLauncher(prior.directory)
         }
         this.save('install.json', transaction.previous)
       } else {
@@ -1455,13 +1498,13 @@ export class Installation {
     })
   }
   private saveChannel(from: ActiveGeneration, previous: InstallRecord, channel: ReleaseChannel): ActivationResult {
-    if (previous.channel === channel) return { changed: false, active: from, launcher_update_pending: previous.launcherUpdatePending }
+    if (previous.channel === channel) return this.activationResult(false, from, previous)
     const to = { ...from, generation: from.generation + 1 }
     const transaction: Transaction = { schema: 1, kind: 'channel', from, to, previous, next: { ...previous, channel } }
     this.save('transaction.json', transaction)
     this.options.observe?.('prepared')
     this.finish(transaction)
-    return { changed: true, active: to, launcher_update_pending: transaction.next.launcherUpdatePending }
+    return this.activationResult(true, to, transaction.next)
   }
   private commit(from: ActiveGeneration | null, previous: InstallRecord | null, build: string, source: InstallSource, channel: ReleaseChannel): ActivationResult {
     // Historical readers remain authenticated, but can never become an active
@@ -1478,7 +1521,7 @@ export class Installation {
     this.save('transaction.json', transaction)
     this.options.observe?.('prepared')
     this.finish(transaction)
-    return { changed: true, active: to, launcher_update_pending: transaction.next.launcherUpdatePending }
+    return this.activationResult(true, to, transaction.next)
   }
   /** Explicit quiet-point retry. The active generation and rollback slot stay put. */
   repairLauncher(expectedGeneration: number): ActivationResult {
@@ -1494,7 +1537,7 @@ export class Installation {
       this.save('transaction.json', transaction)
       this.options.observe?.('prepared')
       this.finish(transaction)
-      return { changed: !transaction.next.launcherUpdatePending, active: from, launcher_update_pending: transaction.next.launcherUpdatePending }
+      return this.activationResult(!transaction.next.launcherUpdatePending, from, transaction.next)
     })
   }
   rollback(expectedGeneration: number): ActivationResult {

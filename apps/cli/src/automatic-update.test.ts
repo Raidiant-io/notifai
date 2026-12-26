@@ -806,6 +806,24 @@ describe('choosing a release channel', () => {
     expect(install(f)).toMatchObject({ channel: 'stable' })
   })
 
+  it('needs no second command when the activated release finishes the launcher, and says what blocked one that stays', async () => {
+    for (const finished of [true, false]) {
+      const f = fixture()
+      await f.publish('1.0.0'); await f.install('1.0.0', 'stable')
+      await f.publish('1.1.0'); f.point('stable', '1.1.0')
+      const error = { code: 'EPERM', operation: 'rename' }, installRelease = f.installation.installRelease.bind(f.installation)
+      vi.spyOn(f.installation, 'installRelease').mockImplementation(async input =>
+        ({ ...await installRelease(input), launcher_update_pending: true, launcher_update_error: error }))
+      const inspect = f.installation.inspect.bind(f.installation)
+      vi.spyOn(f.installation, 'inspect').mockImplementation(() => ({ ...inspect(), launcher_update_pending: !finished }))
+      const { code, report } = await command(f).plainUpdate()
+      expect(report).toMatchObject({ version: '1.1.0', launcher_update_pending: !finished, ok: finished })
+      expect(report['launcher_update_error']).toEqual(finished ? undefined : error)
+      expect(report['recovery_command']).toBe(finished ? undefined : 'notifai update --repair --json')
+      expect(code).toBe(finished ? 0 : 1)
+    }
+  })
+
   it('saves the channel offline and lets a stale staged beta go when leaving beta', async () => {
     const f = fixture()
     await f.publish('0.9.0'); f.point('stable', '0.9.0')

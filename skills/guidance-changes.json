@@ -1,5 +1,5 @@
 {
-  "current": "55ff09b1dea113aa9893fe532b7331e314524a4f97237af52926ab7b5bdaf1f0",
+  "current": "644c5a4b5db57e285f691eb2375a799d5663c732f1b70a84516deda0b08a081f",
   "releases": [
     {
       "digest": "3e47b01bc6bbfb43e910c660b9964fab6459d75148c3c02dcbcd0be64cfb2963",
@@ -536,6 +536,10 @@
     {
       "digest": "55ff09b1dea113aa9893fe532b7331e314524a4f97237af52926ab7b5bdaf1f0",
       "note": "After a compaction in Claude Code, a conversation that has subagents is now told to run `notifai guidance check` from the start, the form its next Notification Request accepts. Conversations without subagents keep running `notifai guidance`."
+    },
+    {
+      "digest": "644c5a4b5db57e285f691eb2375a799d5663c732f1b70a84516deda0b08a081f",
+      "note": "`notifai update` on Windows now replaces the launcher while Notifai commands run, so an update no longer needs a second `notifai update --repair`. The first update from an earlier version can still print `launcher_update_pending: true`, because that version writes the report; the launcher is already replaced when the report's `integration.changed` lists `launcher`, and running the reported recovery command is harmless. When another program holds the launcher's file, the update stays active, the previous launcher keeps working and `launcher_update_error` names what Windows refused; run the reported `recovery_command` later. Tell the User only if that keeps failing."
     }
   ]
 }

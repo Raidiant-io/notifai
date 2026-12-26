@@ -201,7 +201,11 @@ saveMessageJournal({ delivery_id: deliveryId, message_id: messageId, generation,
     assert.equal(installation.abandonPending(1).active?.active, first)
     const result = installation.activate({ build: second, expectedGeneration: 1, source: 'manual', channel: 'stable' })
     assert.equal(result.active.active, second)
-    assert.equal(result.launcher_update_pending, process.platform === 'win32')
+    // The caller keeps the stable command running throughout, as every ordinary
+    // `notifai update` and any app that calls Notifai meanwhile does.
+    assert.deepEqual(result, { changed: true, active: result.active, launcher_update_pending: false })
+    assert.deepEqual(readFileSync(path.join(installationRoot, 'bin', `notifai${extension}`)),
+      readFileSync(path.join(fixture.directories[1], `notifai${extension}`)), 'the stable command must be the new launcher')
   } else if (operation === 'repair') {
     const before = installation.inspect().active
     assert.equal(installation.repairLauncher(2).launcher_update_pending, false)
@@ -214,6 +218,33 @@ saveMessageJournal({ delivery_id: deliveryId, message_id: messageId, generation,
     assert.throws(() => interrupted.activate({ build: second, expectedGeneration: 3, source: 'manual', channel: 'stable' }), /interrupted/)
     assert.equal(installation.recover().active?.active, second)
     assert.equal(installation.inspect().pending, false)
+    const bin = path.join(installationRoot, 'bin'), stable = path.join(bin, `notifai${extension}`)
+    if (process.platform === 'win32') {
+      // A program that opened the file without sharing its deletion really does
+      // block replacement. The update stays active and recoverable.
+      const holder = spawn(path.join(process.env.SystemRoot!, 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command',
+        `$held = [IO.File]::Open('${stable}', 'Open', 'Read', 'Read'); [Console]::Out.WriteLine('held'); [void][Console]::In.ReadLine(); $held.Dispose()`],
+      { stdio: ['pipe', 'pipe', 'inherit'] })
+      const exited = new Promise(resolve => holder.once('exit', resolve))
+      try {
+        await new Promise<void>((resolve, reject) => {
+          holder.stdout.once('data', () => resolve())
+          holder.once('exit', () => reject(new Error('file holder did not start')))
+        })
+        const previous = readFileSync(stable)
+        const held = installation.rollback(4)
+        assert.equal(held.active.active, first)
+        assert.equal(held.launcher_update_pending, true)
+        assert.match(held.launcher_update_error?.code ?? '', /^(?:EPERM|EACCES|EBUSY)$/)
+        assert.equal(held.launcher_update_error?.operation, 'rename')
+        assert.deepEqual(readFileSync(stable), previous, 'a refused replacement keeps the working launcher')
+        assert.equal(installation.inspect().pending, false)
+      } finally { holder.stdin.end('\n'); await exited }
+      assert.deepEqual(installation.repairLauncher(5), { changed: true, active: installation.inspect().active, launcher_update_pending: false })
+      assert.deepEqual(readFileSync(stable), readFileSync(path.join(fixture.directories[0], `notifai${extension}`)))
+      assert.equal(installation.rollback(5).active.active, second)
+    }
+    assert.deepEqual(readdirSync(bin), [`notifai${extension}`], 'a finished replacement leaves nothing behind')
   } else if (operation === 'uninstall') {
     const sessions = path.join(root, 'no-sessions')
     const reportFailure = (stage: string, result: { status: string }, expected: string): void => {
