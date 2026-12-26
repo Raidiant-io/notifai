@@ -641,10 +641,11 @@ jobs:
       contents: read
       actions: read
   platform-macos:
-    name: platform (macos-latest)
+    name: platform (macos-15-intel)
     needs: release-admission
     if: inputs.mode == 'release'
-    runs-on: macos-latest
+    # GitHub runs out of arm64 macOS runners; these checks do not depend on the chip.
+    runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

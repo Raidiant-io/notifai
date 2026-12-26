@@ -52,7 +52,8 @@ full-suite request. The exact-SHA release workflow still owns its full gates.
 GitHub-hosted CI is release evidence, not the development feedback loop. It
 runs only when the maintainer dispatches a workflow at an exact SHA, and scans that candidate's current tree and full Git history after proving
 redacted detection with ephemeral positive controls. Routine commits, pull
-requests, and pushes do not start hosted workflows. The one clock is the daily
+requests, and pushes do not start hosted workflows. A dispatched release whose
+jobs never got a runner reruns itself (`rerun-lost-runners.yml`). The one clock is the daily
 Codex card canary (`.github/workflows/codex-card-canary.yml`): it watches the
 newest published Codex, an external dependency, rather than re-checking this
 tree; `docs/CODEX-CARD-CANARY.md` owns what it proves. The hub runs a similar

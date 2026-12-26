@@ -2067,6 +2067,9 @@ function collectInstallations(
   }
   const found: Installation[] = []
   for (const file of files) {
+    // Waiting setup asks this every few seconds, and most files are absent. A caller
+    // that collects problems still resolves them, to report a dangling link.
+    if (!inspectionProblems && !existsSync(file)) continue
     let readTarget: string
     try { readTarget = machine ? machineConfigTarget(file) : file } catch {
       inspectionProblems?.push(`Cannot inspect harness wiring: ${file}`)
@@ -2080,7 +2083,7 @@ function collectInstallations(
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') inspectionProblems.push(`Cannot inspect harness wiring: ${file}`)
         continue
       }
-    } else if (!existsSync(file)) continue
+    }
     if (harness === 'hermes') {
       if (!isOurHermesPlugin(path.dirname(file))) {
         inspectionProblems?.push(`Unrecognized Notifai plugin contents: ${file}`)

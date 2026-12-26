@@ -90,6 +90,9 @@ proving the version never reached the registry. Each target then installs
 one registry-verified npm adapter, acquires its exact signed native product,
 and checks both process identity and skill refresh in that installation.
 
+A job GitHub never gave a runner is rerun automatically
+(`rerun-lost-runners.yml`), up to six attempts; watch the same run.
+
 Diagnose the failure and file or link the fix before rerunning. If the blocking
 condition clears on the same candidate, use **Re-run failed jobs**
 (`gh run rerun <run-id> --failed`). Successful targets and their immutable
