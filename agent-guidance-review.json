@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "behavior_digest": "sha256:54d1a0c5d4d50423600ea1f10a8edfc34c215d9a6f5e67d103fb4e1e455323f7",
+  "behavior_digest": "sha256:fb835a2f5c7751015e9c765e4d5f08d24674035a6c5fb20c6aeba58761fbe7b4",
   "outcome": "guidance-updated",
   "surfaces_reviewed": [
     "lifecycle-hooks",
@@ -9,5 +9,5 @@
     "cli-readiness",
     "domain-terms"
   ],
-  "reason": "A Windows update now replaces the launcher while Notifai commands run, and the activated release finishes one an earlier release left pending. references/updates.md no longer tells agents that a busy launcher needs a second command; it explains launcher_update_error and the reported recovery_command for a file another program holds. The release note covers the first update from an earlier version, whose report can still say the launcher is pending. Hooks, setup, readiness and domain terms are unchanged."
+  "reason": "A Windows update now replaces the launcher while Notifai commands run, and the activated release finishes one an earlier release left pending. references/updates.md no longer tells agents that a busy launcher needs a second command; it explains launcher_update_error and the reported recovery_command for a file another program holds. The release note covers the first update from an earlier version, whose report can still say the launcher is pending. Hooks, setup, readiness and domain terms are unchanged. The change catalog also names the 14.10.3 release's guidance, so an agent that last read it is given only later notes; that entry repeats the reviewed launcher note and changes no instruction."
 }

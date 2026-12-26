@@ -538,6 +538,10 @@
       "note": "After a compaction in Claude Code, a conversation that has subagents is now told to run `notifai guidance check` from the start, the form its next Notification Request accepts. Conversations without subagents keep running `notifai guidance`."
     },
     {
+      "digest": "644c5a4b5db57e285f691eb2375a799d5663c732f1b70a84516deda0b08a081f",
+      "note": "`notifai update` on Windows now replaces the launcher while Notifai commands run, so an update no longer needs a second `notifai update --repair`. The first update from an earlier version can still print `launcher_update_pending: true`, because that version writes the report; the launcher is already replaced when the report's `integration.changed` lists `launcher`, and running the reported recovery command is harmless. When another program holds the launcher's file, the update stays active, the previous launcher keeps working and `launcher_update_error` names what Windows refused; run the reported `recovery_command` later. Tell the User only if that keeps failing."
+    },
+    {
       "digest": "6a7ac93c8bc9d9556f4c640ce68b1760cb0cd980f797dc042c14b77de4052ce2",
       "note": "Your commands and duties stay the same. When the User turns on Agent accounts, the Hub reports which Codex account each Agent Session runs on and how much of its limits is used. It does this by itself; there is nothing for you to run or report."
     },
