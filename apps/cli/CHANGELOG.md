@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [14.11.0-beta.4](https://github.com/Raidiant-io/notifai/compare/v14.10.3...v14.11.0-beta.4) (2026-12-30)
+
+### Features
+
+* The desktop app can show which Codex accounts your sessions run on, how much of each limit is used and when it resets. It is off until you turn it on in Settings › Agent accounts. No email address or Codex sign-in is sent.
+
+### Bug Fixes
+
+* On Windows, setup now finds ChatGPT (Codex) and Claude when they were installed from the Microsoft Store, instead of saying no agent app is installed.
+
 ## [14.10.3](https://github.com/Raidiant-io/notifai/compare/v14.10.2...v14.10.3) (2026-12-26)
 
 ### Bug Fixes
