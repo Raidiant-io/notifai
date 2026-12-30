@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "behavior_digest": "sha256:41f6038595acb9cd3856fccbf6398f10bddefc064aa705a1a985f3ddb4a89b6c",
+  "behavior_digest": "sha256:f61eb2ff07731631801d8500fbcddc0df5a5c9ada4237266f6dc4af03037017b",
   "outcome": "guidance-updated",
   "surfaces_reviewed": [
     "lifecycle-hooks",
@@ -9,5 +9,5 @@
     "cli-readiness",
     "domain-terms"
   ],
-  "reason": "A Windows update now replaces the launcher while Notifai commands run, and the activated release finishes one an earlier release left pending. references/updates.md no longer tells agents that a busy launcher needs a second command; it explains launcher_update_error and the reported recovery_command for a file another program holds. The release note covers the first update from an earlier version, whose report can still say the launcher is pending. Hooks, setup, readiness and domain terms are unchanged."
+  "reason": "Agent app detection on Windows also finds the ChatGPT and Claude apps installed from the Microsoft Store. The setup and readiness contract is the same: init and doctor report detected apps as before, only more accurately, so the skill, harness setup, lifecycle hooks and domain terms need no edit. The release note tells an agent that setup which found no agent apps can be run again."
 }

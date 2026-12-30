@@ -1,4 +1,4 @@
-import { accessSync, constants, statSync } from 'node:fs'
+import { accessSync, constants, lstatSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { accountHome } from './platform.js'
 import { HOOK_INSTALLABLE_HARNESSES, type HookInstallableHarness } from './harnesses.js'
@@ -7,6 +7,15 @@ const COMMANDS: Record<HookInstallableHarness, readonly string[]> = {
   'claude-code': ['claude'], codex: ['codex'], cursor: ['cursor', 'cursor-agent'],
   opencode: ['opencode'], openclaw: ['openclaw'], hermes: ['hermes'], grok: ['grok'],
   antigravity: ['agy'],
+}
+
+/** Launch files Windows keeps per User for a Microsoft Store app, in a folder
+ * named for the package. They stay across app updates and belong to installed
+ * packages only, unlike `%LOCALAPPDATA%/Packages`, which keeps leftovers. The
+ * ChatGPT app is the package OpenAI still calls Codex. */
+const STORE_LAUNCHERS: Partial<Record<HookInstallableHarness, { family: string; files: readonly string[] }>> = {
+  codex: { family: 'OpenAI.Codex_2p2nqsd0c76g0', files: ['chatgpt-desktop.exe', 'codex-core-command-runner.exe'] },
+  'claude-code': { family: 'Claude_pzs8sxrjxfjjc', files: ['claude-desktop.exe'] },
 }
 
 /** Presence is a runnable file, never a configuration directory or session marker.
@@ -45,6 +54,10 @@ export function agentAppCandidates(harness: HookInstallableHarness, env: NodeJS.
   if (platform === 'win32' && harness === 'codex' && value('LOCALAPPDATA')) {
     candidates.push(p.join(value('LOCALAPPDATA')!, 'Programs', 'OpenAI', 'Codex', 'bin', 'codex.exe'))
   }
+  const store = platform === 'win32' ? STORE_LAUNCHERS[harness] : undefined
+  if (store && value('LOCALAPPDATA')) {
+    for (const file of store.files) candidates.push(p.join(value('LOCALAPPDATA')!, 'Microsoft', 'WindowsApps', store.family, file))
+  }
   if (platform === 'win32' && harness === 'cursor') {
     const local = value('LOCALAPPDATA')
     if (local) candidates.push(p.join(local, 'Programs', 'cursor', 'Cursor.exe'))
@@ -56,12 +69,20 @@ export function agentAppCandidates(harness: HookInstallableHarness, env: NodeJS.
   return [...new Set(candidates.filter(candidate => p.isAbsolute(candidate)))]
 }
 
-export function runnableAgentFile(file: string, platform: NodeJS.Platform): boolean {
+const STORE_LAUNCHER_PATH = /\\Microsoft\\WindowsApps\\.+\.exe$/i
+
+export function runnableAgentFile(file: string, platform: NodeJS.Platform, readLink: (file: string) => boolean = storeLauncherExists): boolean {
+  // Windows refuses to follow a Store app's launch file (EACCES), so the link itself is the evidence.
+  if (platform === 'win32' && STORE_LAUNCHER_PATH.test(file)) return readLink(file)
   try {
     if (!statSync(file).isFile()) return false // follows symlinks, rejects dangling links
     accessSync(file, platform === 'win32' ? constants.F_OK : constants.X_OK)
     return true
   } catch { return false }
+}
+
+function storeLauncherExists(file: string): boolean {
+  try { return !lstatSync(file).isDirectory() } catch { return false }
 }
 
 export function detectAgentApps(env: NodeJS.ProcessEnv, platform: NodeJS.Platform,
