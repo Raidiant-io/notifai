@@ -130,7 +130,8 @@ export async function connectCodexControl(
 
 /**
  * One request to a private, short-lived `codex app-server` over stdio: a
- * question about configuration (`hooks/list`), or removing one item from a
+ * question about configuration (`hooks/list`) or the account's limits
+ * (`account/rateLimits/read`), or removing one item from a
  * thread's durable queue (`thread/queue/delete`, which `codex queue` itself
  * writes through the same kind of embedded server when no shared one runs).
  * It sends exactly one request after `initialize`, so it never starts,
@@ -138,7 +139,7 @@ export async function connectCodexControl(
  * non-originating identity as every other Notifai connection. Null when
  * Codex cannot be asked in time or refuses.
  */
-export function codexStdioRequest(env: NodeJS.ProcessEnv, cwd: string, method: 'hooks/list' | 'thread/queue/list' | 'thread/queue/delete', params: unknown,
+export function codexStdioRequest(env: NodeJS.ProcessEnv, cwd: string, method: 'hooks/list' | 'account/rateLimits/read' | 'thread/queue/list' | 'thread/queue/delete', params: unknown,
   timeoutMs = 5_000, executable = 'codex'): Promise<unknown> {
   return new Promise((resolve) => {
     let settled = false
@@ -183,6 +184,6 @@ export function codexStdioRequest(env: NodeJS.ProcessEnv, cwd: string, method: '
     })
     // The queue is an experimental API, as on every other Notifai connection.
     send({ id: 1, method: 'initialize', params: { clientInfo: CODEX_CONTROL_CLIENT_INFO,
-      ...(method === 'hooks/list' ? {} : { capabilities: { experimentalApi: true } }) } })
+      ...(method === 'hooks/list' || method === 'account/rateLimits/read' ? {} : { capabilities: { experimentalApi: true } }) } })
   })
 }

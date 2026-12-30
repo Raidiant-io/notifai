@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "behavior_digest": "sha256:f61eb2ff07731631801d8500fbcddc0df5a5c9ada4237266f6dc4af03037017b",
+  "behavior_digest": "sha256:e27fd5fb687a886e2e24ac0eb6613b9008479e6d5d8cd9671af30bfea6a9e2ea",
   "outcome": "guidance-updated",
   "surfaces_reviewed": [
     "lifecycle-hooks",
@@ -9,5 +9,5 @@
     "cli-readiness",
     "domain-terms"
   ],
-  "reason": "Agent app detection on Windows also finds the ChatGPT and Claude apps installed from the Microsoft Store. The setup and readiness contract is the same: init and doctor report detected apps as before, only more accurately, so the skill, harness setup, lifecycle hooks and domain terms need no edit. The release note tells an agent that setup which found no agent apps can be run again."
+  "reason": "Agent app detection on Windows also finds the ChatGPT and Claude apps installed from the Microsoft Store. The setup and readiness contract is the same: init and doctor report detected apps as before, only more accurately, so the skill, harness setup, lifecycle hooks and domain terms need no edit. The release note tells an agent that setup which found no agent apps can be run again. The change catalog also names the 14.10.4 release's guidance, so an agent that last read it is given only later notes; that entry repeats the reviewed Microsoft Store note and changes no instruction."
 }

@@ -70,6 +70,8 @@ import {
   type SessionIncarnation,
 } from './hook-session-state.js'
 import { ExchangeDriver, type AttendedSession, type HubClock } from './hub-exchange.js'
+import type { ReadCodexUsage } from './codex-usage.js'
+import { HubAgentAccounts } from './hub-agent-accounts.js'
 import { HubSetupIssues, type CodexHooksTrust } from './hub-setup-issues.js'
 import {
   attemptAutomaticUpdate,
@@ -400,6 +402,8 @@ export interface HubOptions {
   codexThreadHolders?: (codexHome: string | null, threadId: string) => number[] | 'unknown'
   /** Test seam; production performs a bounded, read-only trust check per affected Codex home. */
   codexHooksTrust?: CodexHooksTrust
+  /** Test seam; production asks the installed Codex. */
+  codexUsage?: ReadCodexUsage
   /** Test seam: the Orca terminal host above a harness in an Orca pane; production walks the process table. */
   orcaTerminalHostOf?: (harnessPid: number) => ProcessIdentity | null
   /** Test seam: the process that started another; production asks `ps`. */
@@ -1393,6 +1397,7 @@ export class Hub {
   readonly logger: Logger
   readonly driver: ExchangeDriver
   private readonly setupIssues: HubSetupIssues
+  private readonly agentAccounts: HubAgentAccounts
   readonly sessions = new Map<string, HubSession>()
   private readonly ended = new Map<string, EndedSession>()
   private readonly settlements = new Map<string, { rerun: boolean }>()
@@ -1463,13 +1468,19 @@ export class Hub {
     this.clock = options.clock ?? { monotonic: () => performance.now(), wall: () => Date.now() }
     this.logger = log(deps)
     this.logger.bind({ cmd: 'hub' })
+    const connection = () => {
+      const client = this.client()
+      const key = this.credentialKey()
+      return client === null || key === null ? null : { client, key, signal: this.waiterSignal() }
+    }
+    this.agentAccounts = new HubAgentAccounts({
+      now: () => this.clock.monotonic(), wall: () => this.clock.wall(), connection,
+      sessions: () => [...this.sessions.values()].filter((session) => session.harness === 'codex' && session.ending === null && session.stopped === null)
+        .map((session) => ({ id: session.id, home: this.currentCodexHome(session), env: session.env })),
+      ...(options.codexUsage === undefined ? {} : { read: options.codexUsage }),
+    })
     this.setupIssues = new HubSetupIssues({
-      now: () => this.clock.monotonic(),
-      connection: () => {
-        const client = this.client()
-        const key = this.credentialKey()
-        return client === null || key === null ? null : { client, key, signal: this.waiterSignal() }
-      },
+      now: () => this.clock.monotonic(), connection,
       ...(options.codexHooksTrust === undefined ? {} : { checkTrust: options.codexHooksTrust }),
     })
     this.reopen = options.reopen === undefined ? null : new SessionReopen(systemReopenHost(deps.env, this.logger, launcherExecutable(), {
@@ -1814,7 +1825,7 @@ export class Hub {
     if (this.orcaWatchTimer !== null) clearInterval(this.orcaWatchTimer)
     if (this.updateTimer !== null) clearTimeout(this.updateTimer)
     this.driver.stop()
-    await this.setupIssues.stop()
+    await Promise.all([this.setupIssues.stop(), this.agentAccounts.stop()])
     // A loop stuck on something that never settles must not keep this hub, and every claim it holds, alive.
     let waited: ReturnType<typeof setTimeout> | undefined
     await Promise.race([this.exchange, new Promise<void>((resolve) => { waited = setTimeout(resolve, SHUTDOWN_EXCHANGE_WAIT_MS) })])
@@ -4784,6 +4795,7 @@ export class Hub {
 
   private safetyTick(): void {
     this.setupIssues.tick()
+    this.agentAccounts.tick()
     if (nativeUninstallPending(this.env)) {
       // The uninstall waits for every launcher image: the children go too.
       for (const session of this.sessions.values()) session.child?.send({ type: 'bye' })

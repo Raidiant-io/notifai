@@ -126,6 +126,17 @@ CLI, and allow notifications.
   screen rather than as system notifications. Windows and Linux versions are
   in development.
 
+### Codex accounts and usage
+
+The desktop app can show which Codex accounts your Agent Sessions run on and
+how much of each limit is used. It is off until you turn on **Settings › Agent
+accounts › Codex usage**. While it is on, each computer asks its own installed
+Codex every five minutes, only while a Codex session is live, and sends the
+plan, percentages, reset times, the account folder's name (`work` for
+`~/.codex-work`) and the ids of the sessions using it. Notifai never reads the
+Codex sign-in, and no email address or account id is sent: accounts are told
+apart by a one-way hash. Turning it off deletes the stored readings.
+
 ## Commands
 
 Run `notifai` with no arguments to open the interactive app: status at a

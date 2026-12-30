@@ -28,6 +28,7 @@ import {
  * names. Clients ignore names they do not know.
  *
  * - `setup_issues`: machine-reported setup snapshots and the Account setup-issue view.
+ * - `agent_accounts`: agent accounts and their usage, off until the User turns them on.
  * - `session_stopped_hold`: a stopped Agent Session (presence `out_of_reach`
  *   with `accepts_messages: true`) accepts Session Notes and post-read Answer
  *   Edits and holds them until it is reopened.
@@ -48,6 +49,7 @@ export const SERVER_FEATURES = [
   'setup_issues',
   'choice_previews',
   'device_receiving',
+  'agent_accounts',
 ] as const
 export type ServerFeature = (typeof SERVER_FEATURES)[number]
 

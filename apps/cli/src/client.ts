@@ -29,6 +29,8 @@ import type {
   CloseRetirementState,
   CompatibilityResponse,
   FeaturesResponse,
+  MachineAgentAccountsResponse,
+  PutMachineAgentAccountsRequest,
   PutMachineSetupIssuesRequest,
   PutMachineSetupIssuesResponse,
   GetSessionMessageAcknowledgementResponse,
@@ -145,6 +147,8 @@ export interface ApiClient {
   ): Promise<CapabilityDocument>
   compatibility(): Promise<CompatibilityResponse>
   features(options?: { signal?: AbortSignal }): Promise<FeaturesResponse>
+  machineAgentAccounts(options?: { signal?: AbortSignal }): Promise<MachineAgentAccountsResponse>
+  putMachineAgentAccounts(body: PutMachineAgentAccountsRequest, options?: { signal?: AbortSignal }): Promise<MachineAgentAccountsResponse>
   putMachineSetupIssues(body: PutMachineSetupIssuesRequest, options?: { signal?: AbortSignal }): Promise<PutMachineSetupIssuesResponse>
   submit(body: SubmitNotificationRequestT, waitSeconds: number): Promise<SubmissionReceipt>
   evidence(requestId: string): Promise<EvidenceSnapshot>
@@ -495,6 +499,8 @@ export function createClient(
     },
     compatibility: () => call('GET', '/api/v1/compatibility'),
     features: (options) => call('GET', '/api/v1/features', undefined, 0, options?.signal),
+    machineAgentAccounts: (options) => call('GET', '/api/v1/machine/agent-accounts', undefined, 0, options?.signal),
+    putMachineAgentAccounts: (body, options) => call('PUT', '/api/v1/machine/agent-accounts', body, 0, options?.signal),
     putMachineSetupIssues: (body, options) => call('PUT', '/api/v1/machine/setup-issues', body, 0, options?.signal),
     submit: async (body, waitSeconds) =>
       call('POST', `/api/v1/notifications?wait_seconds=${waitSeconds}`, await compatibleSubmission(body), waitSeconds),

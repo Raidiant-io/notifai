@@ -1,0 +1,30 @@
+name: rerun lost runners
+
+# GitHub sometimes has no macOS runner to give and cancels the waiting job.
+# Nothing ran, so the same release resumes by itself; real failures stay failed.
+on:
+  workflow_run:
+    workflows:
+      - publish
+    types:
+      - completed
+
+permissions: {}
+
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Rerun jobs that never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: node scripts/rerun-lost-runners.mjs

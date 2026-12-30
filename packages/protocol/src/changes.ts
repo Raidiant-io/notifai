@@ -1,5 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
+import { AgentAccountsView } from './agent-accounts.js'
 import { SetupIssue } from './setup-issues.js'
 import { NotificationHistoryItem } from './history.js'
 import { SessionMessageView, SessionPresenceView } from './sessions.js'
@@ -25,6 +26,8 @@ export const CompanionChangesPage = Type.Object({
   presence: Type.Union([Type.Array(SessionPresenceEntry), Type.Null()]),
   /** Full current setup-issue set when changed; null when unchanged. */
   setup_issues: Type.Optional(Type.Union([Type.Array(SetupIssue), Type.Null()])),
+  /** The full current view when it changed; null when unchanged. */
+  agent_accounts: Type.Optional(Type.Union([AgentAccountsView, Type.Null()])),
   /** Whether this Device Installation has receiving on; absent from a service that predates it. */
   receiving: Type.Optional(Type.Boolean()),
   /** Opaque Account-bound position; a missing/empty value cannot be committed. */

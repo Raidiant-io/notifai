@@ -1205,7 +1205,7 @@ describe('guided setup', () => {
   }
 
   /** A computer setup run from scratch against a fake service with a clock. */
-  function journey(options: { connected?: boolean; devices?: () => unknown[]; plan?: () => boolean; approveAt?: number | null; tooOld?: boolean; platform?: NodeJS.Platform; macApp?: boolean } = {}) {
+  function journey(options: { connected?: boolean; devices?: () => unknown[]; plan?: () => boolean; approveAt?: number | null; tooOld?: boolean; platform?: NodeJS.Platform; macApp?: boolean; slowClock?: number } = {}) {
     const cwd = mkdtempSync(path.join(os.tmpdir(), 'init-guided-'))
     const env = isolatedEnv(cwd)
     let clock = Date.parse('2026-10-26T12:00:00.000Z')
@@ -1259,7 +1259,8 @@ describe('guided setup', () => {
         describe: () => 'test credential store',
       },
       now: () => clock,
-      sleep: async (ms: number) => { clock += Math.max(ms, 1) },
+      // Every poll rechecks the whole computer, so a journey that waits out the half hour polls less often.
+      sleep: async (ms: number) => { clock += Math.max(ms, 1) * (options.slowClock ?? 1) },
       hookPlatform: options.platform ?? 'linux',
       macAppInstalled: options.macApp ?? false,
     }
@@ -1487,7 +1488,7 @@ describe('guided setup', () => {
   })
 
   it('opens the phone steps for an already connected computer, once, and stops after 30 minutes with what is left', async () => {
-    const test = journey({ connected: true })
+    const test = journey({ connected: true, slowClock: 10 })
     const first = await test.run({ wait: 240 })
     const url = 'https://test.notifai.invalid/setup/phone?email=you%40example.com&machine=mac_test&name=MacBook+Pro'
     expect(test.io.openedUrls).toEqual([url])
