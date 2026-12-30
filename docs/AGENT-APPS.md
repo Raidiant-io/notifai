@@ -77,8 +77,8 @@ performed. An unrecognized install location remains undetected.
 
 | Harness | Command names | Additional executable candidates |
 | --- | --- | --- |
-| Claude Code | `claude` | `${CLAUDE_CONFIG_DIR:-~/.claude}/local/node_modules/.bin/claude`; macOS `Claude.app/Contents/MacOS/Claude` |
-| Codex | `codex` | macOS `Codex.app/Contents/Resources/codex` and `ChatGPT.app/Contents/Resources/codex-cli/bin/codex`; Windows `%LOCALAPPDATA%/Programs/OpenAI/Codex/bin/codex.exe` |
+| Claude Code | `claude` | `${CLAUDE_CONFIG_DIR:-~/.claude}/local/node_modules/.bin/claude`; macOS `Claude.app/Contents/MacOS/Claude`; Windows the Claude app's Store launch file |
+| Codex | `codex` | macOS `Codex.app/Contents/Resources/codex` and `ChatGPT.app/Contents/Resources/codex-cli/bin/codex`; Windows `%LOCALAPPDATA%/Programs/OpenAI/Codex/bin/codex.exe` and the ChatGPT app's Store launch file |
 | Cursor | `cursor`, `cursor-agent` | macOS `Cursor.app/Contents/MacOS/Cursor`; Windows `%LOCALAPPDATA%/Programs/cursor/Cursor.exe` and `%ProgramFiles%/Cursor/Cursor.exe` (also x86) |
 | OpenCode | `opencode` | `~/.opencode/bin/opencode` |
 | OpenClaw | `openclaw` | Common command locations above |
@@ -101,7 +101,13 @@ Cursor documents `cursor-agent` and `~/.local/bin` in its
 
 The standalone Windows Codex command location is documented in OpenAI's
 [Windows deployment guide](https://learn.chatgpt.com/docs/enterprise/windows-deployment).
-Discovery does not guess versioned WindowsApps or extracted-cache locations;
+Apps from the Microsoft Store are found by the launch file Windows keeps for
+each User under `%LOCALAPPDATA%/Microsoft/WindowsApps/<package family>/`:
+`OpenAI.Codex_2p2nqsd0c76g0` (`chatgpt-desktop.exe` or
+`codex-core-command-runner.exe`) and `Claude_pzs8sxrjxfjjc`
+(`claude-desktop.exe`). Windows refuses to follow these files, so the link
+itself is read. `%LOCALAPPDATA%/Packages` is not evidence: it keeps folders of
+removed apps. Discovery does not guess versioned install or extracted-cache locations;
 a configuration or cache directory alone cannot establish installation.
 
 ## Repeated setup and cross-version callers

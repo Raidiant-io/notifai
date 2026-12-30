@@ -1,5 +1,5 @@
 {
-  "current": "72cf494291ff82a425166126aa053e3e14c0d4f984f278aa6cff2dfec40d6e53",
+  "current": "179a7a53bb4b7ef304535b769f0dd7240c74072510fa2b89a70eb57926503e8a",
   "releases": [
     {
       "digest": "3e47b01bc6bbfb43e910c660b9964fab6459d75148c3c02dcbcd0be64cfb2963",
@@ -548,6 +548,10 @@
     {
       "digest": "72cf494291ff82a425166126aa053e3e14c0d4f984f278aa6cff2dfec40d6e53",
       "note": "`notifai update` on Windows now replaces the launcher while Notifai commands run, so an update no longer needs a second `notifai update --repair`. The first update from an earlier version can still print `launcher_update_pending: true`, because that version writes the report; the launcher is already replaced when the report's `integration.changed` lists `launcher`, and running the reported recovery command is harmless. When another program holds the launcher's file, the update stays active, the previous launcher keeps working and `launcher_update_error` names what Windows refused; run the reported `recovery_command` later. Tell the User only if that keeps failing."
+    },
+    {
+      "digest": "179a7a53bb4b7ef304535b769f0dd7240c74072510fa2b89a70eb57926503e8a",
+      "note": "`notifai init` and `notifai doctor` on Windows now detect the ChatGPT app (Codex) and the Claude app installed from the Microsoft Store, even when no `codex` or `claude` command is on PATH. Setup that earlier reported no agent apps can be run again and offers them. Your commands and duties stay the same."
     }
   ]
 }

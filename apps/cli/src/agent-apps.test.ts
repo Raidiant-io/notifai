@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it } from 'vitest'
@@ -61,6 +61,29 @@ it('finds the documented standalone Windows Codex command with a GUI PATH', () =
   const env = { USERPROFILE: 'C:\\Users\\test', LOCALAPPDATA: 'C:\\Users\\test\\AppData\\Local', PATH: '' }
   const file = path.win32.join(env.LOCALAPPDATA, 'Programs', 'OpenAI', 'Codex', 'bin', 'codex.exe')
   expect(detectAgentApps(env, 'win32', candidate => candidate === file)).toEqual(['codex'])
+})
+
+it('finds the ChatGPT and Claude apps from the Microsoft Store by their launch files', () => {
+  const env = { USERPROFILE: 'C:\\Users\\test', LOCALAPPDATA: 'C:\\Users\\test\\AppData\\Local', PATH: '' }
+  const apps = path.win32.join(env.LOCALAPPDATA, 'Microsoft', 'WindowsApps')
+  const launchers = {
+    codex: path.win32.join(apps, 'OpenAI.Codex_2p2nqsd0c76g0', 'chatgpt-desktop.exe'),
+    'claude-code': path.win32.join(apps, 'Claude_pzs8sxrjxfjjc', 'claude-desktop.exe'),
+  }
+  for (const [harness, file] of Object.entries(launchers)) {
+    expect(detectAgentApps(env, 'win32', candidate => candidate === file)).toEqual([harness])
+    expect(detectAgentApps(env, 'win32', candidate => candidate === path.win32.dirname(file))).toEqual([])
+    // Windows answers EACCES when such a file is followed, so only the link can be read.
+    expect(runnableAgentFile(file, 'win32', candidate => candidate === file)).toBe(true)
+    expect(runnableAgentFile(file, 'win32')).toBe(false)
+  }
+})
+
+it.runIf(process.platform === 'win32')('reads a real Microsoft Store launch file that Windows will not follow', () => {
+  const apps = path.join(process.env['LOCALAPPDATA']!, 'Microsoft', 'WindowsApps')
+  const file = existsSync(apps) ? readdirSync(apps).find(name => name.toLowerCase().endsWith('.exe')) : undefined
+  if (file) expect(runnableAgentFile(path.join(apps, file), 'win32')).toBe(true)
+  expect(runnableAgentFile(path.join(apps, 'notifai-absent.exe'), 'win32')).toBe(false)
 })
 
 it('requires a regular executable and follows only live executable symlinks', () => {
