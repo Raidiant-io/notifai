@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [14.10.4-beta.1](https://github.com/Raidiant-io/notifai/compare/v14.10.3...v14.10.4-beta.1) (2026-12-30)
+
+### Bug Fixes
+
+* On Windows, setup now finds ChatGPT (Codex) and Claude when they were installed from the Microsoft Store, instead of saying no agent app is installed.
+
 ## [14.10.3](https://github.com/Raidiant-io/notifai/compare/v14.10.2...v14.10.3) (2026-12-26)
 
 ### Bug Fixes
