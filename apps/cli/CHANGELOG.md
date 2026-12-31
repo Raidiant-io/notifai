@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [14.11.0](https://github.com/Raidiant-io/notifai/compare/v14.10.4...v14.11.0) (2026-12-31)
+
+### Features
+
+* The desktop app can show which Codex accounts your sessions run on, how much of each limit is used and when it resets. It is off until you turn it on in Settings › Agent accounts. No email address or Codex sign-in is sent.
+
 ## [14.10.4](https://github.com/Raidiant-io/notifai/compare/v14.10.3...v14.10.4) (2026-12-30)
 
 ### Bug Fixes
